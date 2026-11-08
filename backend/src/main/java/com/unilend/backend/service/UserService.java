@@ -10,10 +10,22 @@ import com.unilend.backend.dto.user.UserProfileResponse;
 import com.unilend.backend.entity.User;
 import com.unilend.backend.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.UUID;
+
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserService {
@@ -22,6 +34,15 @@ public class UserService {
     private final CurrentUserService currentUserService;
     private final PasswordEncoder passwordEncoder;
     private final ReviewService reviewService;
+
+    @Autowired(required = false)
+    private ImageUploadValidator imageUploadValidator;
+
+    @Autowired(required = false)
+    private CloudStorageService cloudStorageService;
+
+    @Value("${app.upload.dir:uploads}")
+    private String uploadDir;
 
     @Transactional(readOnly = true)
     public UserProfileResponse getMyProfile() {
@@ -43,10 +64,50 @@ public class UserService {
         user.setFullName(req.fullName().trim());
         user.setPhone(req.phone() == null || req.phone().isBlank() ? null : req.phone().trim());
         user.setUniversity(req.university() == null || req.university().isBlank() ? null : req.university().trim());
+        user.setDepartment(req.department() == null || req.department().isBlank() ? null : req.department().trim());
+        user.setBio(req.bio() == null || req.bio().isBlank() ? null : req.bio().trim());
         if (req.avatarUrl() != null) {
             user.setAvatarUrl(req.avatarUrl().isBlank() ? null : req.avatarUrl().trim());
         }
 
+        User saved = userRepository.save(user);
+        return toProfileResponse(saved);
+    }
+
+    @Transactional
+    public UserProfileResponse uploadMyAvatar(MultipartFile file) {
+        User user = currentUserService.getCurrentUser();
+        ImageUploadValidator validator = imageUploadValidator != null
+                ? imageUploadValidator
+                : new ImageUploadValidator();
+        ImageUploadValidator.ValidatedImage validated = validator.validate(file);
+
+        String cloudUrl = cloudStorageService != null
+                ? cloudStorageService.uploadImageIfConfigured(validated, "unilend/avatars")
+                : null;
+
+        String avatarUrl;
+        if (cloudUrl != null && !cloudUrl.isBlank()) {
+            avatarUrl = cloudUrl;
+        } else {
+            String baseDir = (uploadDir == null || uploadDir.isBlank()) ? "uploads" : uploadDir;
+            String filename = UUID.randomUUID() + validated.extension();
+            Path avatarDir = Paths.get(baseDir, "avatars", String.valueOf(user.getId()))
+                    .toAbsolutePath()
+                    .normalize();
+            Path target = avatarDir.resolve(filename);
+
+            try {
+                Files.createDirectories(avatarDir);
+                Files.write(target, validated.bytes(), StandardOpenOption.CREATE_NEW);
+            } catch (IOException e) {
+                log.error("Không thể lưu ảnh đại diện cho user {}", user.getId(), e);
+                throw new BusinessException(ErrorCode.INTERNAL_ERROR, "Không thể lưu file ảnh đại diện");
+            }
+            avatarUrl = "/uploads/avatars/" + user.getId() + "/" + filename;
+        }
+
+        user.setAvatarUrl(avatarUrl);
         User saved = userRepository.save(user);
         return toProfileResponse(saved);
     }

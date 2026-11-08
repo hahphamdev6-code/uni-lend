@@ -10,6 +10,8 @@ import type {
 export interface RegisterInput {
   fullName: string;
   email: string;
+  phone?: string;
+  university?: string;
   password: string;
 }
 
@@ -22,6 +24,8 @@ export interface UpdateProfileInput {
   fullName: string;
   phone?: string | null;
   university?: string | null;
+  department?: string | null;
+  bio?: string | null;
   avatarUrl?: string | null;
 }
 
@@ -37,6 +41,8 @@ export const userService = {
       {
         fullName: input.fullName.trim(),
         email: input.email.trim(),
+        phone: input.phone?.trim() || null,
+        university: input.university?.trim() || null,
         password: input.password,
       },
     );
@@ -76,6 +82,17 @@ export const userService = {
     return response.data.data;
   },
 
+  async getById(
+    id: number,
+    config?: Pick<AxiosRequestConfig, "signal">,
+  ): Promise<UserProfileResponse> {
+    const response = await apiClient.get<ApiResponse<UserProfileResponse>>(
+      `/users/${id}`,
+      config,
+    );
+    return response.data.data;
+  },
+
   async updateProfile(input: UpdateProfileInput): Promise<UserProfileResponse> {
     const response = await apiClient.put<ApiResponse<UserProfileResponse>>(
       "/users/me",
@@ -83,6 +100,8 @@ export const userService = {
         fullName: input.fullName.trim(),
         phone: input.phone?.trim() || null,
         university: input.university?.trim() || null,
+        department: input.department?.trim() || null,
+        bio: input.bio?.trim() || null,
         avatarUrl: input.avatarUrl?.trim() || null,
       },
     );
@@ -91,6 +110,17 @@ export const userService = {
 
   async changePassword(input: ChangePasswordInput): Promise<void> {
     await apiClient.patch<ApiResponse<void>>("/users/me/password", input);
+  },
+
+  async uploadAvatar(file: File): Promise<UserProfileResponse> {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await apiClient.post<ApiResponse<UserProfileResponse>>(
+      "/users/me/avatar",
+      formData,
+      { headers: { "Content-Type": "multipart/form-data" } },
+    );
+    return response.data.data;
   },
 
   async getRating(

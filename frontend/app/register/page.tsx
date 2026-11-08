@@ -53,13 +53,23 @@ export default function RegisterPage() {
       setShakeKey((prev) => prev + 1);
       return;
     }
+    if (fullName.trim().length > 100) {
+      setFormError("Họ tên không được vượt quá 100 ký tự.");
+      setShakeKey((prev) => prev + 1);
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setFormError("Vui lòng nhập địa chỉ email hợp lệ.");
       setShakeKey((prev) => prev + 1);
       return;
     }
-    if (password.length < 8) {
-      setFormError("Mật khẩu phải có ít nhất 8 ký tự.");
+    if (email.trim().length > 100) {
+      setFormError("Email không được vượt quá 100 ký tự.");
+      setShakeKey((prev) => prev + 1);
+      return;
+    }
+    if (password.length < 8 || password.length > 72) {
+      setFormError("Mật khẩu phải có từ 8 đến 72 ký tự.");
       setShakeKey((prev) => prev + 1);
       return;
     }
@@ -83,7 +93,7 @@ export default function RegisterPage() {
         password,
       });
       setIsCreated(true);
-      router.push("/rent");
+      router.push("/complete-profile");
     } catch (err) {
       setFormError(
         err instanceof Error ? err.message : "Đăng ký thất bại. Vui lòng kiểm tra lại thông tin."

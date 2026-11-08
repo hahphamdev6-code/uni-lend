@@ -6,14 +6,18 @@ import { AppHeader } from "../app-header";
 import { useAuth } from "../auth-context";
 import { itemService } from "../../lib/api/itemService";
 import {
+  compressImageFileToDataUrl,
+  formatVnd,
+  HANDOVER_LABELS_VI,
   saveCustomListing,
   type CategoryTab,
+  type HandoverMethod,
   type RentalItem,
 } from "../rental-catalog";
 
 type ConditionType = "new" | "like_new" | "good" | "fair";
 type PeriodType = "Daily" | "Weekly" | "Monthly";
-type HandoverType = "locker" | "meetup" | "delivery";
+type HandoverType = HandoverMethod;
 type AvailabilityType = "always" | "custom";
 
 interface PhotoItem {
@@ -79,18 +83,18 @@ function CreateListingContent() {
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
 
   // Pricing & Logistics States
-  const [rentalRate, setRentalRate] = useState<number>(45);
+  const [rentalRate, setRentalRate] = useState<number>(150000);
   const [ratePeriod, setRatePeriod] = useState<PeriodType>("Daily");
   const [minDuration, setMinDuration] = useState("2");
   const [maxDuration, setMaxDuration] = useState("14");
-  const [depositAmount, setDepositAmount] = useState<number>(150);
-  const [itemLocation, setItemLocation] = useState("Khu Công Nghệ Trung Tâm (Smart Locker #14)");
+  const [depositAmount, setDepositAmount] = useState<number>(1000000);
+  const [itemLocation, setItemLocation] = useState("Bách Khoa, Hai Bà Trưng, Hà Nội (Smart Locker #A04)");
   const [availability, setAvailability] = useState<AvailabilityType>("always");
 
   // Handover States
   const [handoverMethod, setHandoverMethod] = useState<HandoverType>("locker");
   const [handoverInstructions, setHandoverInstructions] = useState(
-    "Thiết bị được bảo quản tại Smart Locker #14 khu nhà Kỹ thuật. Mã PIN 6 chữ số sẽ được hệ thống UniLend gửi tự động ngay khi xác nhận thanh toán. Vui lòng giữ máy trong hộp chống sốc khi di chuyển."
+    "Thiết bị được bảo quản tại Smart Locker #A04 Cổng Parabol ĐH Bách Khoa Hà Nội (hoặc gặp mặt trực tiếp/giao tận nơi nội thành Hà Nội). Mã PIN 6 chữ số sẽ được hệ thống UniLend gửi tự động ngay khi xác nhận."
   );
 
   // Modal & Notification States
@@ -167,17 +171,27 @@ function CreateListingContent() {
     const filesArray = Array.from(files);
     setUploadedFiles((prev) => [...prev, ...filesArray]);
     filesArray.forEach((file, index) => {
-      const url = URL.createObjectURL(file);
-      newPhotos.push({
+      void compressImageFileToDataUrl(file, 960, 0.8).then((dataUrl) => {
+        setPhotos((prev) => [
+          ...prev,
+          {
+            id: `custom-photo-${Date.now()}-${index}`,
+            url: dataUrl,
+            alt: file.name,
+            isCover: prev.length === 0 && index === 0,
+          },
+        ]);
+      });
+      if (false) newPhotos.push({
         id: `custom-photo-${Date.now()}-${index}`,
-        url,
+        url: "",
         alt: file.name,
         isCover: photos.length === 0 && index === 0,
       });
     });
 
     setPhotos((prev) => [...prev, ...newPhotos]);
-    showToast(`Đã thêm ${newPhotos.length} ảnh mới.`);
+    showToast(`Đã thêm ${filesArray.length} ảnh mới.`);
   };
 
   const handleSaveDraft = () => {
@@ -248,11 +262,13 @@ function CreateListingContent() {
       ownerResponseTime: "10 phút",
       categoryLabel: currentCategoryMeta.previewLabel,
       conditionScore: `${mappedCondition === "Like New" ? "Như mới" : "Tốt"} (Kiểm định 9.9/10)`,
-      distance: "0.3 km",
+      distance: "0.8 km",
       pickupArea: itemLocation,
+      handoverMethod,
+      handoverInstructions,
       weeklyPrice: Math.round(rentalRate * 7 * 0.85),
       securityDeposit: depositAmount,
-      insuredUpTo: 3000,
+      insuredUpTo: 25000000,
       summary: description,
       includedInKit: [
         `${itemName.trim()} (Đã kiểm định)`,
@@ -261,8 +277,9 @@ function CreateListingContent() {
       ],
       specifications: [
         { label: "Thương hiệu / Model", value: brand },
-        { label: "Trạm giao nhận", value: itemLocation },
-        { label: "Tiền cọc bảo đảm", value: `$${depositAmount}` },
+        { label: "Trạm giao nhận (Hà Nội)", value: itemLocation },
+        { label: "Phương thức vận chuyển ưu tiên", value: HANDOVER_LABELS_VI[handoverMethod] },
+        { label: "Tiền cọc bảo đảm", value: formatVnd(depositAmount) },
       ],
     };
 
@@ -768,17 +785,18 @@ function CreateListingContent() {
                     className="block text-xs font-bold text-[#0b1c30] mb-2 uppercase tracking-wide"
                     htmlFor="rental-rate"
                   >
-                    Đơn giá cho thuê <span className="text-[#ba1a1a]">*</span>
+                    Đơn giá cho thuê (VNĐ) <span className="text-[#ba1a1a]">*</span>
                   </label>
                   <div className="flex flex-col sm:flex-row gap-3">
                     <div className="relative flex-1">
                       <span className="absolute left-3.5 top-2.5 text-sm font-bold text-[#76777d]">
-                        $
+                        ₫
                       </span>
                       <input
                         id="rental-rate"
                         type="number"
-                        min="1"
+                        min="10000"
+                        step="5000"
                         value={rentalRate}
                         onChange={(e) => setRentalRate(Number(e.target.value) || 0)}
                         className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#c6c6cd]/60 rounded-lg text-sm font-bold text-[#0b1c30] placeholder:text-[#76777d] focus:border-[#0b1c30] focus:ring-2 focus:ring-[#0b1c30]/10 transition-colors outline-none"
@@ -808,6 +826,9 @@ function CreateListingContent() {
                       ))}
                     </div>
                   </div>
+                  <p className="mt-1.5 text-[11px] text-[#76777d]">
+                    Gợi ý giá sinh viên tại Hà Nội: <strong>40.000đ – 200.000đ / ngày</strong> tùy giá trị thiết bị.
+                  </p>
                 </div>
 
                 {/* Durations & Deposit Grid */}
@@ -857,16 +878,17 @@ function CreateListingContent() {
                       className="block text-xs font-bold text-[#0b1c30] mb-2 uppercase tracking-wide"
                       htmlFor="deposit-amount"
                     >
-                      Tiền cọc bảo đảm
+                      Tiền cọc bảo đảm (VNĐ)
                     </label>
                     <div className="relative">
                       <span className="absolute left-3.5 top-2.5 text-sm font-bold text-[#76777d]">
-                        $
+                        ₫
                       </span>
                       <input
                         id="deposit-amount"
                         type="number"
                         min="0"
+                        step="50000"
                         value={depositAmount}
                         onChange={(e) => setDepositAmount(Number(e.target.value) || 0)}
                         className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#c6c6cd]/60 rounded-lg text-sm text-[#0b1c30] outline-none"
@@ -882,7 +904,7 @@ function CreateListingContent() {
                       className="block text-xs font-bold text-[#0b1c30] mb-2 uppercase tracking-wide"
                       htmlFor="item-location"
                     >
-                      Khu vực / Trạm giao nhận Campus <span className="text-[#ba1a1a]">*</span>
+                      Khu vực / Trạm giao nhận tại Hà Nội <span className="text-[#ba1a1a]">*</span>
                     </label>
                     <div className="relative">
                       <span className="material-symbols-outlined absolute left-3.5 top-3 text-[#76777d] text-lg">
@@ -893,8 +915,27 @@ function CreateListingContent() {
                         type="text"
                         value={itemLocation}
                         onChange={(e) => setItemLocation(e.target.value)}
+                        placeholder="VD: Bách Khoa, Hai Bà Trưng, Hà Nội"
                         className="w-full h-11 pl-10 pr-3.5 bg-white border border-[#c6c6cd]/60 rounded-lg text-sm text-[#0b1c30] placeholder:text-[#76777d] outline-none"
                       />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {[
+                        "Bách Khoa, Hai Bà Trưng, Hà Nội (Smart Locker #A04)",
+                        "ĐHQG Xuân Thủy, Cầu Giấy, Hà Nội (Smart Locker #B12)",
+                        "ĐH Kinh Tế Quốc Dân, Hai Bà Trưng, Hà Nội (Smart Locker #E05)",
+                        "ĐH Ngoại Thương, Chùa Láng, Đống Đa, Hà Nội (Smart Locker #D08)",
+                        "ĐH Kiến Trúc, Thanh Xuân, Hà Nội (Smart Locker #F09)",
+                      ].map((loc) => (
+                        <button
+                          key={loc}
+                          type="button"
+                          onClick={() => setItemLocation(loc)}
+                          className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#eff4ff] text-[#0b1c30] hover:bg-[#dce9ff] transition-colors cursor-pointer"
+                        >
+                          {loc.split(",")[0]}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -944,18 +985,18 @@ function CreateListingContent() {
                     <span className="material-symbols-outlined text-[18px]">handshake</span>
                   </span>
                   <h2 className="text-lg font-bold text-[#0b1c30] tracking-tight">
-                    4. Phương Thức &amp; Hướng Dẫn Giao Nhận
+                    4. Phương Thức &amp; Hướng Dẫn Giao Nhận (Khu Vực Hà Nội)
                   </h2>
                 </div>
-                <span className="text-xs font-bold text-[#76777d] uppercase tracking-wider">
-                  Hỗ trợ nhận không tiếp xúc
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                  Chỉ hoạt động tại Hà Nội
                 </span>
               </div>
 
               <div className="space-y-5">
                 <div>
                   <label className="block text-xs font-bold text-[#0b1c30] mb-2.5 uppercase tracking-wide">
-                    Phương thức giao nhận ưu tiên <span className="text-[#ba1a1a]">*</span>
+                    Phương thức vận chuyển / giao nhận ưu tiên (Hiển thị đồng bộ ở trang chi tiết đồ vật) <span className="text-[#ba1a1a]">*</span>
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <label className="cursor-pointer">
@@ -967,15 +1008,18 @@ function CreateListingContent() {
                         checked={handoverMethod === "locker"}
                         onChange={() => setHandoverMethod("locker")}
                       />
-                      <div className="p-3.5 rounded-xl border border-[#c6c6cd]/60 bg-white peer-checked:border-[#000000] peer-checked:bg-[#eff4ff] peer-checked:ring-1 peer-checked:ring-[#000000] transition-all">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="material-symbols-outlined text-[18px] text-[#712ae2]">
-                            lock
-                          </span>
-                          <p className="text-xs font-bold text-[#0b1c30]">Smart Locker</p>
+                      <div className="p-3.5 rounded-xl border border-[#c6c6cd]/60 bg-white peer-checked:border-[#000000] peer-checked:bg-[#eff4ff] peer-checked:ring-1 peer-checked:ring-[#000000] transition-all h-full">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[18px] text-[#712ae2]">
+                              lock
+                            </span>
+                            <p className="text-xs font-bold text-[#0b1c30]">Smart Locker 24/7</p>
+                          </div>
+                          <span className="text-[10px] font-bold text-emerald-700">Miễn phí</span>
                         </div>
                         <p className="text-[11px] text-[#76777d]">
-                          Khuyên dùng. Tủ khóa thông minh tự động 24/7 trong trường.
+                          Khuyên dùng. Tủ khóa thông minh tự động 24/7 tại các trường ĐH ở Hà Nội.
                         </p>
                       </div>
                     </label>
@@ -989,15 +1033,18 @@ function CreateListingContent() {
                         checked={handoverMethod === "meetup"}
                         onChange={() => setHandoverMethod("meetup")}
                       />
-                      <div className="p-3.5 rounded-xl border border-[#c6c6cd]/60 bg-white peer-checked:border-[#000000] peer-checked:bg-[#eff4ff] peer-checked:ring-1 peer-checked:ring-[#000000] transition-all">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="material-symbols-outlined text-[18px] text-[#45464d]">
-                            person_pin_circle
-                          </span>
-                          <p className="text-xs font-bold text-[#0b1c30]">Gặp mặt trực tiếp</p>
+                      <div className="p-3.5 rounded-xl border border-[#c6c6cd]/60 bg-white peer-checked:border-[#000000] peer-checked:bg-[#eff4ff] peer-checked:ring-1 peer-checked:ring-[#000000] transition-all h-full">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[18px] text-[#45464d]">
+                              person_pin_circle
+                            </span>
+                            <p className="text-xs font-bold text-[#0b1c30]">Gặp mặt trực tiếp</p>
+                          </div>
+                          <span className="text-[10px] font-bold text-emerald-700">Miễn phí</span>
                         </div>
                         <p className="text-[11px] text-[#76777d]">
-                          Hẹn gặp ban ngày tại các khu vực an toàn trong trường.
+                          Hẹn gặp trực tiếp ban ngày tại thư viện, giảng đường các trường ĐH tại Hà Nội.
                         </p>
                       </div>
                     </label>
@@ -1011,15 +1058,18 @@ function CreateListingContent() {
                         checked={handoverMethod === "delivery"}
                         onChange={() => setHandoverMethod("delivery")}
                       />
-                      <div className="p-3.5 rounded-xl border border-[#c6c6cd]/60 bg-white peer-checked:border-[#000000] peer-checked:bg-[#eff4ff] peer-checked:ring-1 peer-checked:ring-[#000000] transition-all">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="material-symbols-outlined text-[18px] text-[#45464d]">
-                            local_shipping
-                          </span>
-                          <p className="text-xs font-bold text-[#0b1c30]">Giao hàng tận nơi</p>
+                      <div className="p-3.5 rounded-xl border border-[#c6c6cd]/60 bg-white peer-checked:border-[#000000] peer-checked:bg-[#eff4ff] peer-checked:ring-1 peer-checked:ring-[#000000] transition-all h-full">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[18px] text-[#45464d]">
+                              local_shipping
+                            </span>
+                            <p className="text-xs font-bold text-[#0b1c30]">Giao hàng tận nơi</p>
+                          </div>
+                          <span className="text-[10px] font-bold text-[#0b1c30]">+25.000đ</span>
                         </div>
                         <p className="text-[11px] text-[#76777d]">
-                          Giao nhận qua bưu cục sinh viên hoặc ký túc xá.
+                          Ship nhanh nội thành Hà Nội hoặc giao tới ký túc xá sinh viên trong ngày.
                         </p>
                       </div>
                     </label>
@@ -1135,7 +1185,7 @@ function CreateListingContent() {
 
                     <div className="mt-3 flex items-baseline justify-between">
                       <p className="text-base font-bold text-[#0b1c30]">
-                        ${rentalRate || 0}{" "}
+                        {formatVnd(rentalRate || 0)}{" "}
                         <span className="text-xs font-normal text-[#76777d]">
                           / {ratePeriod === "Daily" ? "ngày" : ratePeriod === "Weekly" ? "tuần" : "tháng"}
                         </span>
@@ -1151,11 +1201,19 @@ function CreateListingContent() {
                         <span className="truncate">{itemLocation}</span>
                       </div>
                       <div className="flex items-center gap-1.5 text-[#45464d]">
+                        <span className="material-symbols-outlined text-[16px] text-[#712ae2]">
+                          local_shipping
+                        </span>
+                        <span className="truncate font-semibold">
+                          Giao nhận: {HANDOVER_LABELS_VI[handoverMethod]} (Hỗ trợ cả 3 phương thức)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-[#45464d]">
                         <span className="material-symbols-outlined text-[16px] text-[#76777d]">
                           verified_user
                         </span>
                         <span className="truncate">
-                          Tiền cọc: ${depositAmount} (Miễn cọc cho SV đã xác thực)
+                          Tiền cọc: {formatVnd(depositAmount)} (Ưu đãi SV .edu)
                         </span>
                       </div>
                     </div>
@@ -1173,7 +1231,7 @@ function CreateListingContent() {
                 <div>
                   <h4 className="text-sm font-bold text-[#0b1c30]">Bảo Đảm Chủ Thiết Bị UniLend</h4>
                   <p className="text-xs text-[#76777d] mt-0.5 leading-relaxed">
-                    Bảo hiểm bồi hoàn lên tới $2,500 cho mọi giao dịch thuê thiết bị đã xác thực.
+                    Bảo hiểm bồi hoàn lên tới 25.000.000đ cho mọi giao dịch thuê thiết bị đã xác thực tại Hà Nội.
                   </p>
                 </div>
               </div>
@@ -1207,7 +1265,7 @@ function CreateListingContent() {
                   href="#guarantee-terms"
                   onClick={(e) => {
                     e.preventDefault();
-                    showToast("Bảo hiểm UniLend SafeGuarantee™ hỗ trợ đền bù tới $2,500 cho thiết bị hư hại hoặc thất lạc.");
+                    showToast("Bảo hiểm UniLend SafeGuarantee™ hỗ trợ đền bù tới 25.000.000đ cho thiết bị hư hại hoặc thất lạc.");
                   }}
                   className="inline-flex items-center gap-1 text-xs font-bold text-[#712ae2] hover:underline"
                 >
@@ -1257,22 +1315,22 @@ function CreateListingContent() {
                 <p className="text-sm text-[#76777d] mt-0.5">Thương hiệu / Model: {brand}</p>
               </div>
 
-              <div className="p-3.5 bg-slate-50 rounded-xl flex items-center justify-between">
+              <div className="p-3.5 bg-slate-50 rounded-xl flex items-center justify-between flex-wrap gap-3">
                 <div>
                   <span className="text-xs text-[#76777d]">Đơn giá thuê</span>
                   <p className="text-lg font-bold text-[#0b1c30]">
-                    ${rentalRate} /{" "}
+                    {formatVnd(rentalRate)} /{" "}
                     {ratePeriod === "Daily" ? "ngày" : ratePeriod === "Weekly" ? "tuần" : "tháng"}
                   </p>
                 </div>
                 <div>
                   <span className="text-xs text-[#76777d]">Tiền cọc bảo đảm</span>
-                  <p className="text-base font-bold text-[#0b1c30]">${depositAmount}</p>
+                  <p className="text-base font-bold text-[#0b1c30]">{formatVnd(depositAmount)}</p>
                 </div>
                 <div>
-                  <span className="text-xs text-[#76777d]">Thời gian Tối thiểu / Tối đa</span>
+                  <span className="text-xs text-[#76777d]">Vận chuyển ưu tiên</span>
                   <p className="text-sm font-semibold text-[#0b1c30]">
-                    {minDuration} ngày / {maxDuration === "unlimited" ? "Không giới hạn" : `${maxDuration} ngày`}
+                    {HANDOVER_LABELS_VI[handoverMethod]}
                   </p>
                 </div>
               </div>
@@ -1318,7 +1376,7 @@ function CreateListingContent() {
 
             <h3 className="text-xl font-bold text-[#0b1c30]">Đăng Thiết Bị Thành Công!</h3>
             <p className="text-sm text-[#45464d] mt-2 leading-relaxed">
-              <strong>{itemName}</strong> hiện đã hiển thị trên Chợ thiết bị UniLend Campus. Sinh viên
+              <strong>{itemName}</strong> hiện đã hiển thị trên Chợ thiết bị UniLend Hà Nội. Sinh viên
               và thành viên đã xác thực quanh bạn có thể gửi yêu cầu thuê ngay bây giờ.
             </p>
 
@@ -1330,12 +1388,16 @@ function CreateListingContent() {
               <div className="flex justify-between">
                 <span className="text-[#76777d]">Giá thuê:</span>
                 <span className="font-bold">
-                  ${rentalRate} / {ratePeriod === "Daily" ? "ngày" : ratePeriod === "Weekly" ? "tuần" : "tháng"}
+                  {formatVnd(rentalRate)} / {ratePeriod === "Daily" ? "ngày" : ratePeriod === "Weekly" ? "tuần" : "tháng"}
                 </span>
               </div>
               <div className="flex justify-between">
+                <span className="text-[#76777d]">Phương thức giao nhận:</span>
+                <span className="font-bold">{HANDOVER_LABELS_VI[handoverMethod]} (Đủ 3 tùy chọn)</span>
+              </div>
+              <div className="flex justify-between">
                 <span className="text-[#76777d]">Bảo vệ an toàn:</span>
-                <span className="text-emerald-700 font-bold">$2,500 SafeGuarantee™</span>
+                <span className="text-emerald-700 font-bold">25.000.000đ SafeGuarantee™</span>
               </div>
             </div>
 

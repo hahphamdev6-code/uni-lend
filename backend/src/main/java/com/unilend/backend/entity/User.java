@@ -38,6 +38,12 @@ public class User extends BaseEntity {
     @Column(name = "university", length = 150)
     private String university;
 
+    @Column(name = "department", length = 120)
+    private String department;
+
+    @Column(name = "bio", length = 350)
+    private String bio;
+
     @Column(name = "avatar_url", length = 500)
     private String avatarUrl;
 

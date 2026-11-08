@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AppHeader } from "../app-header";
 import { loanService } from "../../lib/api/loanService";
 import {
+  formatVnd,
   getCustomLoanRecords,
   getRentalItemById,
   getSystemUser,
@@ -58,9 +59,9 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     statusText: "Đang chờ duyệt (Chủ máy đang xem xét)",
     dates: "24/10 – 27/10/2025",
     durationText: "Thời gian thuê: 3 ngày",
-    totalCost: 155.5,
-    depositStatus: "Đang tạm giữ cọc 150.00$",
-    depositAmount: 150.0,
+    totalCost: 565000,
+    depositStatus: "Đang tạm giữ cọc 1.500.000đ",
+    depositAmount: 1500000,
     pickupLocation: RENTAL_ITEMS[0].pickupArea ?? RENTAL_ITEMS[0].location,
     trackingNote: `${RENTAL_ITEMS[0].ownerName} (${RENTAL_ITEMS[0].ownerUniversity}) phản hồi ~10 phút`,
   },
@@ -78,9 +79,9 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     statusText: "Đang thuê • Còn 3 ngày (Hạn trả: 22/10/2025)",
     dates: "15/10 – 22/10/2025",
     durationText: "Đang sử dụng (Ngày 4 / 7)",
-    totalCost: 320.0,
-    depositStatus: "Đã phong tỏa cọc Escrow 500.00$",
-    depositAmount: 500.0,
+    totalCost: 1190000,
+    depositStatus: "Đã phong tỏa cọc Escrow 2.000.000đ",
+    depositAmount: 2000000,
     pickupLocation: RENTAL_ITEMS[1].pickupArea ?? RENTAL_ITEMS[1].location,
     trackingNote: "Hạn trả trước 18:00 ngày 22/10",
   },
@@ -97,10 +98,10 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     status: "Confirmed",
     statusText: "Đã xác nhận • Đã lên lịch nhận đồ",
     dates: "21/10/2025 • 10:00 AM",
-    durationText: "Smart Locker Hub #14",
-    totalCost: 48.0,
-    depositStatus: "Đã cọc an toàn 60.00$",
-    depositAmount: 60.0,
+    durationText: "Smart Locker Hub #14 (Hà Nội)",
+    totalCost: 175000,
+    depositStatus: "Đã cọc an toàn 500.000đ",
+    depositAmount: 500000,
     pickupLocation: RENTAL_ITEMS[2].pickupArea ?? RENTAL_ITEMS[2].location,
     trackingNote: `Chủ thiết bị: ${RENTAL_ITEMS[2].ownerName} (${RENTAL_ITEMS[2].ownerUniversity})`,
   },
@@ -118,9 +119,9 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     statusText: "Đã hoàn tất (Đã trả 10/10)",
     dates: "07/10 – 10/10/2025",
     durationText: "Đã hoàn trả 100% tiền cọc",
-    totalCost: 210.0,
+    totalCost: 475000,
     depositStatus: "Biên lai #REC-9821",
-    depositAmount: 200.0,
+    depositAmount: 1500000,
     pickupLocation: RENTAL_ITEMS[3].pickupArea ?? RENTAL_ITEMS[3].location,
     trackingNote: "Thiết bị được hoàn trả nguyên vẹn",
   },
@@ -138,9 +139,9 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     statusText: "Người thuê đã hủy vào ngày 02/10",
     dates: "05/10 – 07/10/2025",
     durationText: "0 ngày thuê",
-    totalCost: 95.0,
+    totalCost: 220000,
     depositStatus: "Đã hoàn tiền về tài khoản gốc",
-    depositAmount: 100.0,
+    depositAmount: 1000000,
     pickupLocation: RENTAL_ITEMS[4].pickupArea ?? RENTAL_ITEMS[4].location,
     trackingNote: "Hủy đơn hợp lệ trong khung thời gian miễn phí",
   },
@@ -158,9 +159,9 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     statusText: "Đã hoàn tất (Đã trả 22/09)",
     dates: "20/09 – 22/09/2025",
     durationText: "Đã giải tỏa toàn bộ tiền cọc",
-    totalCost: 85.0,
+    totalCost: 225000,
     depositStatus: "Biên lai #REC-8192",
-    depositAmount: 100.0,
+    depositAmount: 800000,
     pickupLocation: RENTAL_ITEMS[7].pickupArea ?? RENTAL_ITEMS[7].location,
     trackingNote: "Loa và micro được bàn giao an toàn",
   },
@@ -178,9 +179,9 @@ const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
     statusText: "Đã hoàn tất (Đã trả 18/08)",
     dates: "14/08 – 18/08/2025",
     durationText: "Đã hoàn cọc thành công",
-    totalCost: 110.0,
+    totalCost: 305000,
     depositStatus: "Biên lai #REC-7014",
-    depositAmount: 90.0,
+    depositAmount: 700000,
     pickupLocation: RENTAL_ITEMS[5].pickupArea ?? RENTAL_ITEMS[5].location,
     trackingNote: "Máy hút bụi đã vệ sinh sạch sẽ khi bàn giao",
   },
@@ -224,7 +225,7 @@ function MyRentalsContent() {
         durationText: `Thời gian thuê: ${rec.rentalDays} ngày`,
         totalCost: rec.totalCost,
         depositAmount: rec.depositAmount,
-        depositStatus: `Tạm giữ cọc Escrow $${rec.depositAmount.toFixed(2)}`,
+        depositStatus: `Tạm giữ cọc Escrow ${formatVnd(rec.depositAmount)}`,
         pickupLocation: rec.pickupLocation,
         trackingNote: `${rec.ownerName} (${rec.ownerUniversity})`,
       }));
@@ -265,7 +266,7 @@ function MyRentalsContent() {
               dates: `${loan.borrowFrom} – ${loan.dueDate}`,
               durationText: "Đơn thuê đồng bộ SQL",
               totalCost: matchedCatalog.pricePerDay * 3,
-              depositAmount: matchedCatalog.securityDeposit ?? 150.0,
+              depositAmount: matchedCatalog.securityDeposit ?? 1000000,
               depositStatus: "Đang giữ trong quỹ Escrow",
               pickupLocation: matchedCatalog.location,
               trackingNote: `${ownerName} (${ownerUniversity})`,
@@ -628,12 +629,12 @@ function MyRentalsContent() {
                           <div className="flex items-center gap-1.5">
                             <img
                               alt={order.lenderName}
-                              className="w-5 h-5 rounded-full object-cover"
-                              src={order.lenderAvatar}
+                              className="w-5 h-5 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
+                              src={order.lenderAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(order.lenderName)}`; }} title={`Xem hồ sơ ${order.lenderName}`}
                             />
                             <span className="text-on-surface-variant">
                               Chủ thiết bị:{" "}
-                              <strong className="text-primary font-medium">{order.lenderName}</strong>
+                              <Link href={`/users/${encodeURIComponent(order.lenderName)}`} className="text-primary font-medium hover:text-secondary transition-colors">{order.lenderName}</Link>
                             </span>
                             <span className="text-amber-500 text-xs">★ {order.lenderRating.toFixed(1)}</span>
                           </div>
@@ -669,7 +670,7 @@ function MyRentalsContent() {
                           Chi phí thanh toán
                         </span>
                         <p className="text-title-md font-bold text-primary mt-0.5">
-                          ${order.totalCost.toFixed(2)}
+                          {formatVnd(order.totalCost)}
                         </p>
                         <span className="text-body-sm text-on-surface-variant">
                           {order.depositStatus}
@@ -806,12 +807,12 @@ function MyRentalsContent() {
                           <div className="flex items-center gap-2">
                             <img
                               alt={order.lenderName}
-                              className="w-6 h-6 rounded-full object-cover"
-                              src={order.lenderAvatar}
+                              className="w-6 h-6 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
+                              src={order.lenderAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(order.lenderName)}`; }} title={`Xem hồ sơ ${order.lenderName}`}
                             />
                             <div>
                               <span className="text-primary font-medium block">
-                                {order.lenderName}
+                                <Link href={`/users/${encodeURIComponent(order.lenderName)}`} className="hover:text-secondary transition-colors">{order.lenderName}</Link>
                               </span>
                               <span className="text-xs text-amber-600">
                                 ★ {order.lenderRating.toFixed(1)}
@@ -869,7 +870,7 @@ function MyRentalsContent() {
                         {/* Financials */}
                         <td className="py-4 px-4 text-right whitespace-nowrap">
                           <span className="font-bold text-primary block">
-                            ${order.totalCost.toFixed(2)}
+                            {formatVnd(order.totalCost)}
                           </span>
                           <span className="text-xs text-outline">{order.depositStatus}</span>
                         </td>
@@ -968,7 +969,7 @@ function MyRentalsContent() {
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
                 <span className="text-on-surface-variant font-medium">Chủ thiết bị</span>
                 <span className="font-semibold text-primary">
-                  {selectedOrderForDetails.lenderName} (★ {selectedOrderForDetails.lenderRating.toFixed(1)})
+                  <Link href={`/users/${encodeURIComponent(selectedOrderForDetails.lenderName)}`} className="hover:text-secondary transition-colors">{selectedOrderForDetails.lenderName}</Link> (★ {selectedOrderForDetails.lenderRating.toFixed(1)})
                 </span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
@@ -980,13 +981,13 @@ function MyRentalsContent() {
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
                 <span className="text-on-surface-variant font-medium">Địa điểm bàn giao</span>
                 <span className="font-semibold text-primary">
-                  {selectedOrderForDetails.pickupLocation ?? "Campus Trung tâm"}
+                  {selectedOrderForDetails.pickupLocation ?? "Bách Khoa, Hai Bà Trưng, Hà Nội"}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
                 <span className="text-on-surface-variant font-medium">Tổng tiền thanh toán</span>
                 <span className="font-bold text-primary text-title-md">
-                  ${selectedOrderForDetails.totalCost.toFixed(2)}
+                  {formatVnd(selectedOrderForDetails.totalCost)}
                 </span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
@@ -1028,11 +1029,11 @@ function MyRentalsContent() {
                 <img
                   alt={selectedOrderForMessage.lenderName}
                   className="w-10 h-10 rounded-full object-cover"
-                  src={selectedOrderForMessage.lenderAvatar}
+                  src={selectedOrderForMessage.lenderAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(selectedOrderForMessage.lenderName)}`; }}
                 />
                 <div>
                   <h4 className="font-bold text-primary">
-                    Nhắn tin cho {selectedOrderForMessage.lenderName}
+                    Nhắn tin cho <Link href={`/users/${encodeURIComponent(selectedOrderForMessage.lenderName)}`} className="hover:text-secondary transition-colors">{selectedOrderForMessage.lenderName}</Link>
                   </h4>
                   <p className="text-xs text-outline">{selectedOrderForMessage.id}</p>
                 </div>

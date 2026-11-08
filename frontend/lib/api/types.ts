@@ -9,6 +9,10 @@ export interface AuthResponse {
   id: number;
   email: string;
   fullName: string;
+  phone?: string | null;
+  university?: string | null;
+  department?: string | null;
+  bio?: string | null;
   roles: string[];
   emailVerified?: boolean;
   averageRating?: number | null;
@@ -145,6 +149,8 @@ export interface UserProfileResponse {
   fullName: string;
   phone: string | null;
   university: string | null;
+  department?: string | null;
+  bio?: string | null;
   avatarUrl: string | null;
   roles: string[];
   enabled: boolean;

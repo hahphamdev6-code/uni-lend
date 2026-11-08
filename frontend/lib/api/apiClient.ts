@@ -142,7 +142,7 @@ function friendlyMessage(statusCode?: number, serverMessage?: string): string {
 const PUBLIC_PATHS = new Set(["/", "/login", "/register", "/items"]);
 
 function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.has(pathname) || /^\/items\/\d+$/.test(pathname);
+  return PUBLIC_PATHS.has(pathname) || /^\/(items|users|profile|rent)/.test(pathname);
 }
 
 function handleAuthorizationFailure(statusCode: number | undefined, message: string): void {

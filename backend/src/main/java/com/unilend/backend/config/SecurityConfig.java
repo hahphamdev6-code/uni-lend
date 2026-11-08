@@ -67,7 +67,7 @@ public class SecurityConfig {
                                 "/api/items", "/api/items/*",
                                 "/items", "/items/*",
                                 "/api/items/*/booked-dates", "/items/*/booked-dates",
-                                "/api/users/*/reviews", "/users/*/reviews").permitAll()
+                                "/api/users/*", "/users/*", "/api/users/*/reviews", "/users/*/reviews").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, e) -> writeError(res, ErrorCode.UNAUTHORIZED))

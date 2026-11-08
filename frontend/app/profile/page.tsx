@@ -1,16 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useAuth } from "../auth-context";
 import { AppHeader } from "../app-header";
 import { itemService } from "../../lib/api/itemService";
+import { userService } from "../../lib/api/userService";
 import {
+  DEFAULT_USER_BIOS,
   RENTAL_ITEMS,
   SYSTEM_USERS,
+  HANDOVER_LABELS_VI,
+  formatVnd,
   getCustomListings,
   getCustomLoanRecords,
   getDeletedListingIds,
+  getSystemUserWithOverrides,
+  compressImageFileToDataUrl,
+  isReliableImageUrl,
   mergeBackendItemsWithCatalog,
   deleteCustomListing,
   type RentalListingItem,
@@ -18,13 +25,81 @@ import {
 } from "../rental-catalog";
 
 type ManagementTab = "rentals" | "listings" | "history" | "favorites" | "reviews";
+type EditModalTab = "info" | "password";
+
+const UNIVERSITY_SUGGESTIONS = [
+  "ĐH Bách Khoa Hà Nội (HUST)",
+  "ĐH Công Nghệ - ĐHQG Hà Nội (UET)",
+  "ĐH Kinh Tế Quốc Dân (NEU)",
+  "ĐH Ngoại Thương (FTU Hà Nội)",
+  "ĐH Xây Dựng Hà Nội (HUCE)",
+  "ĐH Kiến Trúc Hà Nội (HAU)",
+  "ĐH Quốc Gia Hà Nội (VNU)",
+];
+
+const PRESET_AVATARS = SYSTEM_USERS.map((u) => ({
+  id: u.id,
+  label: u.shortName,
+  url: u.avatar,
+}));
 
 export default function ProfileDashboardPage() {
-  const { user } = useAuth();
+  const { user, updateProfile, changePassword } = useAuth();
   const [activeTab, setActiveTab] = useState<ManagementTab>("rentals");
   const [filterTag, setFilterTag] = useState("all");
   const [myListings, setMyListings] = useState<RentalListingItem[]>([]);
   const [customLoans, setCustomLoans] = useState<CustomLoanRecord[]>([]);
+
+  // Edit Profile Modal states
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editModalTab, setEditModalTab] = useState<EditModalTab>("info");
+  const [editFullName, setEditFullName] = useState(user.fullName);
+  const [editPhone, setEditPhone] = useState(user.phone);
+  const [editUniversity, setEditUniversity] = useState(user.university);
+  const [editDepartment, setEditDepartment] = useState(user.department);
+  const [editAvatar, setEditAvatar] = useState(user.avatar);
+  const [editBio, setEditBio] = useState(user.bio ?? DEFAULT_USER_BIOS[user.id] ?? "");
+  const [customAvatarUrl, setCustomAvatarUrl] = useState("");
+  const [showCustomUrlInput, setShowCustomUrlInput] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+
+  // Password Change states
+  const [oldPassword, setOldPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordSaving, setPasswordSaving] = useState(false);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync form fields when user changes or modal opens
+  const openEditModal = (tab: EditModalTab = "info") => {
+    setEditModalTab(tab);
+    setEditFullName(user.fullName);
+    setEditPhone(user.phone || "");
+    setEditUniversity(user.university || "");
+    setEditDepartment(user.department || "");
+    setEditAvatar(user.avatar);
+    setEditBio(user.bio ?? DEFAULT_USER_BIOS[user.id] ?? "");
+    setCustomAvatarUrl("");
+    setShowCustomUrlInput(false);
+    setEditError(null);
+    setOldPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setIsEditModalOpen(true);
+  };
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("edit") === "true") {
+        openEditModal("info");
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     async function loadData() {
@@ -85,7 +160,7 @@ export default function ProfileDashboardPage() {
       setMyListings(combined);
     }
     loadData();
-  }, [user.id, user.email]);
+  }, [user.id, user.email, user.fullName, user.avatar, user.university]);
 
   const activeRentals = useMemo(() => {
     return customLoans.filter(
@@ -104,6 +179,10 @@ export default function ProfileDashboardPage() {
     );
   }, [customLoans, user.id]);
 
+  const reviewer1 = getSystemUserWithOverrides({ id: SYSTEM_USERS[2].id });
+  const reviewer2 = getSystemUserWithOverrides({ id: SYSTEM_USERS[3].id });
+  const reviewer3 = getSystemUserWithOverrides({ id: SYSTEM_USERS[4].id });
+
   const handleDeleteListing = async (id: string, title: string, dbId?: number) => {
     if (confirm(`Bạn có chắc chắn muốn xóa tin đăng "${title}"?`)) {
       deleteCustomListing(id, dbId);
@@ -121,6 +200,124 @@ export default function ProfileDashboardPage() {
     }
   };
 
+  const handleAvatarFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setEditError("Vui lòng chọn định dạng tệp hình ảnh hợp lệ (PNG, JPG, WEBP).");
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setEditError("Kích thước ảnh tối đa là 4MB.");
+      return;
+    }
+    void userService
+      .uploadAvatar(file)
+      .then((res) => {
+        if (res?.avatarUrl) {
+          const apiBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(/\/$/, "");
+          const fullUrl = res.avatarUrl.startsWith("http")
+            ? res.avatarUrl
+            : `${apiBase}${res.avatarUrl}`;
+          setEditAvatar(fullUrl);
+          setEditError(null);
+          return;
+        }
+        return compressImageFileToDataUrl(file, 320, 0.85).then((compressedDataUrl) => {
+          setEditAvatar(compressedDataUrl);
+          setEditError(null);
+        });
+      })
+      .catch(() => {
+        void compressImageFileToDataUrl(file, 320, 0.85)
+          .then((compressedDataUrl) => {
+            setEditAvatar(compressedDataUrl);
+            setEditError(null);
+          })
+          .catch(() => {
+            setEditError("Không thể xử lý ảnh tải lên.");
+          });
+      });
+  };
+
+  const handleApplyCustomAvatarUrl = () => {
+    const trimmed = customAvatarUrl.trim();
+    if (!isReliableImageUrl(trimmed)) {
+      setEditError("Đường dẫn ảnh không hợp lệ. Hãy nhập URL bắt đầu bằng https:// hoặc http://");
+      return;
+    }
+    setEditAvatar(trimmed);
+    setEditError(null);
+    setShowCustomUrlInput(false);
+  };
+
+  const handleSaveProfileInfo = async (e: FormEvent) => {
+    e.preventDefault();
+    setEditError(null);
+
+    const trimmedName = editFullName.trim();
+    if (trimmedName.length < 2) {
+      setEditError("Họ và tên phải có ít nhất 2 ký tự.");
+      return;
+    }
+
+    const trimmedPhone = editPhone.trim().replace(/\s+/g, "");
+    if (trimmedPhone && !/^(\+84|0)[0-9]{8,10}$/.test(trimmedPhone)) {
+      setEditError("Số điện thoại không hợp lệ (VD: 0901234567 hoặc +84901234567).");
+      return;
+    }
+
+    setEditSaving(true);
+    try {
+      await updateProfile({
+        fullName: trimmedName,
+        phone: trimmedPhone,
+        university: editUniversity.trim() || user.university,
+        department: editDepartment.trim() || user.department,
+        avatar: editAvatar,
+        bio: editBio.trim(),
+      });
+      setIsEditModalOpen(false);
+      setProfileNotice("Đã cập nhật hồ sơ cá nhân thành công!");
+      setTimeout(() => setProfileNotice(null), 4000);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Cập nhật hồ sơ thất bại.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleSavePassword = async (e: FormEvent) => {
+    e.preventDefault();
+    setEditError(null);
+    if (!oldPassword) {
+      setEditError("Vui lòng nhập mật khẩu hiện tại.");
+      return;
+    }
+    if (newPassword.length < 6) {
+      setEditError("Mật khẩu mới phải có ít nhất 6 ký tự.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setEditError("Mật khẩu xác nhận không khớp.");
+      return;
+    }
+
+    setPasswordSaving(true);
+    try {
+      await changePassword({ oldPassword, newPassword });
+      setIsEditModalOpen(false);
+      setProfileNotice("Đã đổi mật khẩu bảo mật thành công!");
+      setTimeout(() => setProfileNotice(null), 4000);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : "Đổi mật khẩu thất bại.");
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
+
+  const userBio = user.bio || DEFAULT_USER_BIOS[user.id] || "";
+
   return (
     <div className="min-h-screen bg-background text-on-surface flex flex-col relative selection:bg-secondary-fixed selection:text-on-secondary-fixed">
       {/* Soft Ambient Background Glows matching Stitch Design */}
@@ -135,16 +332,43 @@ export default function ProfileDashboardPage() {
 
       {/* Main Workspace */}
       <main className="relative z-10 flex-grow w-full max-w-[1360px] mx-auto px-6 lg:px-12 pt-8 pb-20 space-y-10">
+        {profileNotice && (
+          <div className="flex items-center justify-between gap-4 px-5 py-3.5 rounded-2xl bg-emerald-50/95 border border-emerald-200 text-emerald-900 text-sm font-semibold shadow-sm animate-in fade-in duration-200">
+            <div className="flex items-center gap-2.5">
+              <span className="material-symbols-outlined text-[20px] text-emerald-600 fill-icon">
+                check_circle
+              </span>
+              <span>{profileNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProfileNotice(null)}
+              className="text-emerald-700 hover:text-emerald-950 p-1 rounded-lg cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">close</span>
+            </button>
+          </div>
+        )}
+
         {/* 1. Profile Hero Identity Banner */}
         <section className="w-full bg-surface-container-lowest/85 backdrop-blur-xl rounded-3xl p-6 sm:p-8 lg:p-10 border border-outline-variant/30 shadow-[0_4px_24px_-4px_rgba(15,23,42,0.03)]">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6">
-              <div className="relative flex-shrink-0">
+              <div className="relative flex-shrink-0 group">
                 <img
                   alt={user.fullName}
                   className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover ring-2 ring-outline-variant/30 shadow-xs"
                   src={user.avatar}
                 />
+                <button
+                  type="button"
+                  onClick={() => openEditModal("info")}
+                  title="Đổi ảnh đại diện"
+                  className="absolute inset-0 rounded-2xl bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center text-white text-[11px] font-semibold gap-1 cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[20px]">photo_camera</span>
+                  <span>Đổi ảnh</span>
+                </button>
                 <div className="absolute -bottom-2 -right-2 bg-surface-container-lowest p-1 rounded-full shadow-xs">
                   <div
                     className="bg-emerald-600 text-white rounded-full p-1 flex items-center justify-center"
@@ -168,18 +392,39 @@ export default function ProfileDashboardPage() {
 
                 <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-outline">
                   <span className="font-medium text-on-surface">{user.email}</span>
+                  {user.phone && (
+                    <>
+                      <span>•</span>
+                      <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
+                        <span className="material-symbols-outlined text-[14px]">call</span>
+                        {user.phone}
+                      </span>
+                    </>
+                  )}
                   <span>•</span>
-                  <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
-                    <span className="material-symbols-outlined text-[14px]">schedule</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
                     Đang trực tuyến
                   </span>
                 </div>
+
+                {userBio && (
+                  <p className="text-xs sm:text-sm text-on-surface-variant max-w-2xl leading-relaxed">
+                    {userBio}
+                  </p>
+                )}
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant/40 text-xs font-semibold text-on-surface">
                     <span className="material-symbols-outlined text-[14px] text-secondary">school</span>
                     {user.university}
                   </span>
+                  {user.department && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant/40 text-xs font-semibold text-on-surface-variant">
+                      <span className="material-symbols-outlined text-[14px] text-primary">workspace_premium</span>
+                      {user.department}
+                    </span>
+                  )}
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-semibold">
                     <span className="material-symbols-outlined text-[14px] text-amber-600 fill-icon">star</span>
                     {user.rating.toFixed(1)} ({user.reviews} đánh giá cộng đồng)
@@ -194,6 +439,13 @@ export default function ProfileDashboardPage() {
 
             <div className="flex flex-wrap items-center gap-3 lg:self-center">
               <Link
+                href={`/users/${user.id}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-outline-variant/50 bg-surface-container-lowest hover:bg-surface-container-low text-on-surface font-semibold text-sm transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">visibility</span>
+                <span>Xem hồ sơ công khai</span>
+              </Link>
+              <Link
                 href="/create-listing"
                 className="btn-unilend-cta-soft inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg font-semibold text-sm cursor-pointer"
               >
@@ -202,6 +454,7 @@ export default function ProfileDashboardPage() {
               </Link>
               <button
                 type="button"
+                onClick={() => openEditModal("info")}
                 className="btn-unilend-cta inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg font-semibold text-sm cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">edit</span>
@@ -240,12 +493,12 @@ export default function ProfileDashboardPage() {
             </div>
             <div>
               <div className="flex items-baseline gap-2 mb-1">
-                <span className="text-3xl font-bold text-on-surface">5</span>
+                <span className="text-3xl font-bold text-on-surface">{myListings.length || 5}</span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed border border-secondary/20 text-xs font-semibold">
                   +1 Yêu cầu đang chờ
                 </span>
               </div>
-              <p className="text-xs text-outline">5 thiết bị đang hoạt động cho thuê</p>
+              <p className="text-xs text-outline">{myListings.length || 5} thiết bị đang hoạt động cho thuê</p>
             </div>
           </div>
 
@@ -386,7 +639,6 @@ export default function ProfileDashboardPage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {myListings.map((item) => {
-                  const isCustom = item.id.startsWith("custom-") || (item.dbId !== undefined && item.dbId > 16);
                   return (
                     <div
                       key={item.id}
@@ -423,7 +675,7 @@ export default function ProfileDashboardPage() {
                               </p>
                             </div>
                             <div className="text-right flex-shrink-0">
-                              <span className="text-base font-bold text-on-surface">${item.pricePerDay}</span>
+                              <span className="text-base font-bold text-on-surface">{formatVnd(item.pricePerDay)}</span>
                               <span className="block text-[11px] text-outline">/ ngày</span>
                             </div>
                           </div>
@@ -436,8 +688,14 @@ export default function ProfileDashboardPage() {
                               </span>
                             </div>
                             <div className="flex items-center justify-between pt-1 border-t border-outline-variant/20">
+                              <span className="text-outline font-semibold">Phương thức</span>
+                              <span className="font-semibold text-secondary">
+                                {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between pt-1 border-t border-outline-variant/20">
                               <span className="text-outline font-semibold">Cọc bảo đảm</span>
-                              <span className="font-semibold text-emerald-700">${item.securityDeposit}</span>
+                              <span className="font-semibold text-emerald-700">{formatVnd(item.securityDeposit)}</span>
                             </div>
                           </div>
                         </div>
@@ -487,8 +745,17 @@ export default function ProfileDashboardPage() {
                     </div>
                     <div className="text-xs space-y-1 text-on-surface-variant pt-2 border-t border-outline-variant/20">
                       <div>Thời gian: {hist.datesLabel}</div>
-                      <div>Chủ máy: {hist.ownerName} ({hist.ownerUniversity})</div>
-                      <div>Tổng chi phí: ${hist.totalCost}</div>
+                      <div>
+                        Chủ máy:{" "}
+                        <Link
+                          href={`/users/${hist.ownerId}`}
+                          className="font-semibold text-on-surface hover:text-secondary transition-colors"
+                        >
+                          {hist.ownerName}
+                        </Link>{" "}
+                        ({hist.ownerUniversity})
+                      </div>
+                      <div>Tổng chi phí: {formatVnd(hist.totalCost)}</div>
                     </div>
                   </div>
                 ))
@@ -508,11 +775,16 @@ export default function ProfileDashboardPage() {
                     <div className="text-xs space-y-1.5 text-on-surface-variant pt-2 border-t border-outline-variant/20">
                       <div className="flex justify-between">
                         <span className="text-outline">Chủ thiết bị:</span>
-                        <span className="font-semibold">{RENTAL_ITEMS[2].ownerName}</span>
+                        <Link
+                          href={`/users/${RENTAL_ITEMS[2].ownerId}`}
+                          className="font-semibold text-on-surface hover:text-secondary transition-colors"
+                        >
+                          {RENTAL_ITEMS[2].ownerName}
+                        </Link>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-outline">Tổng chi phí:</span>
-                        <span className="font-bold text-on-surface">$105.00</span>
+                        <span className="font-bold text-on-surface">160.000đ</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-outline">Ký quỹ hoàn tất:</span>
@@ -534,11 +806,16 @@ export default function ProfileDashboardPage() {
                     <div className="text-xs space-y-1.5 text-on-surface-variant pt-2 border-t border-outline-variant/20">
                       <div className="flex justify-between">
                         <span className="text-outline">Chủ thiết bị:</span>
-                        <span className="font-semibold">{RENTAL_ITEMS[3].ownerName}</span>
+                        <Link
+                          href={`/users/${RENTAL_ITEMS[3].ownerId}`}
+                          className="font-semibold text-on-surface hover:text-secondary transition-colors"
+                        >
+                          {RENTAL_ITEMS[3].ownerName}
+                        </Link>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-outline">Tổng chi phí:</span>
-                        <span className="font-bold text-on-surface">$76.00</span>
+                        <span className="font-bold text-on-surface">295.000đ</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-outline">Ký quỹ hoàn tất:</span>
@@ -551,92 +828,64 @@ export default function ProfileDashboardPage() {
             </div>
           ) : activeTab === "reviews" ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={SYSTEM_USERS[2].avatar}
-                        alt={SYSTEM_USERS[2].fullName}
-                        className="w-10 h-10 rounded-full object-cover border border-outline-variant/40"
-                      />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface">{SYSTEM_USERS[2].fullName}</h4>
-                        <p className="text-outline text-[11px]">{SYSTEM_USERS[2].university}</p>
+              {[
+                {
+                  reviewer: reviewer1,
+                  quote:
+                    "“Máy ảnh được bàn giao trong tình trạng như mới, cảm biến sạch sẽ. Nhận tại tủ Smart Locker đúng giờ, thủ tục cực kỳ nhanh gọn!”",
+                  device: "Sony Alpha 7 IV",
+                  time: "2 tuần trước",
+                },
+                {
+                  reviewer: reviewer2,
+                  quote:
+                    "“Thuê máy render đồ án tốt nghiệp, máy chạy cực êm. Trả đồ đúng hạn và tiền cọc hoàn lại gần như tức thì. Rất uy tín!”",
+                  device: "MacBook Pro M3",
+                  time: "1 tháng trước",
+                },
+                {
+                  reviewer: reviewer3,
+                  quote:
+                    "“Chủ thiết bị hướng dẫn sử dụng rất nhiệt tình. Vali có sẵn đầy đủ phụ kiện bọc bảo vệ. Sẽ tiếp tục thuê cho các chuyến đi tới.”",
+                  device: "Rimowa Cabin",
+                  time: "2 tháng trước",
+                },
+              ].map((rev) => (
+                <div
+                  key={rev.reviewer.id}
+                  className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <Link
+                        href={`/users/${rev.reviewer.id}`}
+                        className="flex items-center gap-3 group"
+                      >
+                        <img
+                          src={rev.reviewer.avatar}
+                          alt={rev.reviewer.fullName}
+                          className="w-10 h-10 rounded-full object-cover border border-outline-variant/40 group-hover:ring-2 group-hover:ring-secondary transition-all"
+                        />
+                        <div>
+                          <h4 className="text-sm font-bold text-on-surface group-hover:text-secondary transition-colors">
+                            {rev.reviewer.fullName}
+                          </h4>
+                          <p className="text-outline text-[11px]">{rev.reviewer.university}</p>
+                        </div>
+                      </Link>
+                      <div className="flex text-amber-500">
+                        <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
+                        <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
                       </div>
                     </div>
-                    <div className="flex text-amber-500">
-                      <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                      <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                    </div>
+                    <p className="text-on-surface-variant text-xs leading-relaxed">{rev.quote}</p>
                   </div>
-                  <p className="text-on-surface-variant text-xs leading-relaxed">
-                    “Máy ảnh được bàn giao trong tình trạng như mới, cảm biến sạch sẽ. Nhận tại tủ Smart Locker đúng giờ, thủ tục cực kỳ nhanh gọn!”
-                  </p>
-                </div>
-                <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                  <span>Thiết bị: Sony Alpha 7 IV</span>
-                  <span>2 tuần trước</span>
-                </div>
-              </div>
-
-              <div className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={SYSTEM_USERS[3].avatar}
-                        alt={SYSTEM_USERS[3].fullName}
-                        className="w-10 h-10 rounded-full object-cover border border-outline-variant/40"
-                      />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface">{SYSTEM_USERS[3].fullName}</h4>
-                        <p className="text-outline text-[11px]">{SYSTEM_USERS[3].university}</p>
-                      </div>
-                    </div>
-                    <div className="flex text-amber-500">
-                      <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                      <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                    </div>
+                  <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
+                    <span>Thiết bị: {rev.device}</span>
+                    <span>{rev.time}</span>
                   </div>
-                  <p className="text-on-surface-variant text-xs leading-relaxed">
-                    “Thuê máy render đồ án tốt nghiệp, máy chạy cực êm. Trả đồ đúng hạn và tiền cọc hoàn lại gần như tức thì. Rất uy tín!”
-                  </p>
                 </div>
-                <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                  <span>Thiết bị: MacBook Pro M3</span>
-                  <span>1 tháng trước</span>
-                </div>
-              </div>
-
-              <div className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={SYSTEM_USERS[4].avatar}
-                        alt={SYSTEM_USERS[4].fullName}
-                        className="w-10 h-10 rounded-full object-cover border border-outline-variant/40"
-                      />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface">{SYSTEM_USERS[4].fullName}</h4>
-                        <p className="text-outline text-[11px]">{SYSTEM_USERS[4].university}</p>
-                      </div>
-                    </div>
-                    <div className="flex text-amber-500">
-                      <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                      <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                    </div>
-                  </div>
-                  <p className="text-on-surface-variant text-xs leading-relaxed">
-                    “Chủ thiết bị hướng dẫn sử dụng rất nhiệt tình. Vali có sẵn đầy đủ phụ kiện bọc bảo vệ. Sẽ tiếp tục thuê cho các chuyến đi tới.”
-                  </p>
-                </div>
-                <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                  <span>Thiết bị: Rimowa Cabin</span>
-                  <span>2 tháng trước</span>
-                </div>
-              </div>
+              ))}
             </div>
           ) : (
             /* activeTab === "rentals" */
@@ -677,9 +926,12 @@ export default function ProfileDashboardPage() {
                         <div className="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/30 space-y-2 text-xs">
                           <div className="flex items-center justify-between">
                             <span className="text-outline font-semibold">Chủ thiết bị</span>
-                            <span className="font-semibold text-on-surface">
+                            <Link
+                              href={`/users/${rental.ownerId}`}
+                              className="font-semibold text-on-surface hover:text-secondary transition-colors"
+                            >
                               {rental.ownerName} ({rental.ownerUniversity})
-                            </span>
+                            </Link>
                           </div>
                           <div className="flex items-start gap-2 pt-1 border-t border-outline-variant/20 text-on-surface-variant">
                             <span className="material-symbols-outlined text-[16px] text-outline flex-shrink-0 mt-0.5">
@@ -739,9 +991,12 @@ export default function ProfileDashboardPage() {
                       <div className="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/30 space-y-2 text-xs">
                         <div className="flex items-center justify-between">
                           <span className="text-outline font-semibold">Chủ thiết bị</span>
-                          <span className="font-semibold text-on-surface">
+                          <Link
+                            href={`/users/${RENTAL_ITEMS[1].ownerId}`}
+                            className="font-semibold text-on-surface hover:text-secondary transition-colors"
+                          >
                             {RENTAL_ITEMS[1].ownerName} ({RENTAL_ITEMS[1].ownerUniversity})
-                          </span>
+                          </Link>
                         </div>
                         <div className="flex items-start gap-2 pt-1 border-t border-outline-variant/20 text-on-surface-variant">
                           <span className="material-symbols-outlined text-[16px] text-outline flex-shrink-0 mt-0.5">
@@ -800,95 +1055,440 @@ export default function ProfileDashboardPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4 hover:border-outline-variant/70 transition-all">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={SYSTEM_USERS[2].avatar}
-                      alt={SYSTEM_USERS[2].fullName}
-                      className="w-10 h-10 rounded-full object-cover border border-outline-variant/40"
-                    />
-                    <div>
-                      <h4 className="text-sm font-bold text-on-surface">{SYSTEM_USERS[2].fullName}</h4>
-                      <p className="text-outline text-[11px]">{SYSTEM_USERS[2].university}</p>
+            {[
+              {
+                reviewer: reviewer1,
+                quote:
+                  "“Máy ảnh được bàn giao trong tình trạng như mới, cảm biến sạch sẽ. Nhận tại tủ Smart Locker đúng giờ, thủ tục cực kỳ nhanh gọn!”",
+                device: "Sony Alpha 7 IV",
+                time: "2 tuần trước",
+              },
+              {
+                reviewer: reviewer2,
+                quote:
+                  "“Thuê máy render đồ án tốt nghiệp, máy chạy cực êm. Trả đồ đúng hạn và tiền cọc hoàn lại gần như tức thì. Rất uy tín!”",
+                device: "MacBook Pro M3",
+                time: "1 tháng trước",
+              },
+              {
+                reviewer: reviewer3,
+                quote:
+                  "“Chủ thiết bị hướng dẫn sử dụng rất nhiệt tình. Vali có sẵn đầy đủ phụ kiện bọc bảo vệ. Sẽ tiếp tục thuê cho các chuyến đi tới.”",
+                device: "Rimowa Cabin",
+                time: "2 tháng trước",
+              },
+            ].map((rev) => (
+              <div
+                key={rev.reviewer.id}
+                className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4 hover:border-outline-variant/70 transition-all"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <Link
+                      href={`/users/${rev.reviewer.id}`}
+                      className="flex items-center gap-3 group"
+                    >
+                      <img
+                        src={rev.reviewer.avatar}
+                        alt={rev.reviewer.fullName}
+                        className="w-10 h-10 rounded-full object-cover border border-outline-variant/40 group-hover:ring-2 group-hover:ring-secondary transition-all"
+                      />
+                      <div>
+                        <h4 className="text-sm font-bold text-on-surface group-hover:text-secondary transition-colors">
+                          {rev.reviewer.fullName}
+                        </h4>
+                        <p className="text-outline text-[11px]">{rev.reviewer.university}</p>
+                      </div>
+                    </Link>
+                    <div className="flex text-amber-500">
+                      <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
+                      <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
                     </div>
                   </div>
-                  <div className="flex text-amber-500">
-                    <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                    <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                  </div>
+                  <p className="text-on-surface-variant text-xs leading-relaxed">{rev.quote}</p>
                 </div>
-                <p className="text-on-surface-variant text-xs leading-relaxed">
-                  “Máy ảnh được bàn giao trong tình trạng như mới, cảm biến sạch sẽ. Nhận tại tủ Smart Locker đúng giờ, thủ tục cực kỳ nhanh gọn!”
-                </p>
-              </div>
-              <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                <span>Thiết bị: Sony Alpha 7 IV</span>
-                <span>2 tuần trước</span>
-              </div>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4 hover:border-outline-variant/70 transition-all">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={SYSTEM_USERS[3].avatar}
-                      alt={SYSTEM_USERS[3].fullName}
-                      className="w-10 h-10 rounded-full object-cover border border-outline-variant/40"
-                    />
-                    <div>
-                      <h4 className="text-sm font-bold text-on-surface">{SYSTEM_USERS[3].fullName}</h4>
-                      <p className="text-outline text-[11px]">{SYSTEM_USERS[3].university}</p>
-                    </div>
-                  </div>
-                  <div className="flex text-amber-500">
-                    <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                    <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                  </div>
+                <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
+                  <span>Thiết bị: {rev.device}</span>
+                  <span>{rev.time}</span>
                 </div>
-                <p className="text-on-surface-variant text-xs leading-relaxed">
-                  “Thuê máy render đồ án tốt nghiệp, máy chạy cực êm. Trả đồ đúng hạn và tiền cọc hoàn lại gần như tức thì. Rất uy tín!”
-                </p>
               </div>
-              <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                <span>Thiết bị: MacBook Pro M3</span>
-                <span>1 tháng trước</span>
-              </div>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4 hover:border-outline-variant/70 transition-all">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <img
-                      src={SYSTEM_USERS[4].avatar}
-                      alt={SYSTEM_USERS[4].fullName}
-                      className="w-10 h-10 rounded-full object-cover border border-outline-variant/40"
-                    />
-                    <div>
-                      <h4 className="text-sm font-bold text-on-surface">{SYSTEM_USERS[4].fullName}</h4>
-                      <p className="text-outline text-[11px]">{SYSTEM_USERS[4].university}</p>
-                    </div>
-                  </div>
-                  <div className="flex text-amber-500">
-                    <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                    <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                  </div>
-                </div>
-                <p className="text-on-surface-variant text-xs leading-relaxed">
-                  “Chủ thiết bị hướng dẫn sử dụng rất nhiệt tình. Vali có sẵn đầy đủ phụ kiện bọc bảo vệ. Sẽ tiếp tục thuê cho các chuyến đi tới.”
-                </p>
-              </div>
-              <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                <span>Thiết bị: Rimowa Cabin</span>
-                <span>2 tháng trước</span>
-              </div>
-            </div>
+            ))}
           </div>
         </section>
       </main>
+
+      {/* Edit Profile Modal */}
+      {isEditModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="bg-surface-container-lowest w-full max-w-2xl rounded-3xl border border-outline-variant/40 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+            {/* Modal Header */}
+            <div className="px-6 sm:px-8 py-5 border-b border-outline-variant/30 flex items-center justify-between bg-surface-container-low/40">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-secondary-fixed text-on-secondary-fixed flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[20px]">manage_accounts</span>
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-on-surface tracking-tight">
+                    Chỉnh sửa hồ sơ Campus
+                  </h2>
+                  <p className="text-xs text-outline">
+                    Cập nhật thông tin cá nhân, ảnh đại diện và bảo mật tài khoản
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
+                className="w-9 h-9 rounded-full hover:bg-surface-container-high flex items-center justify-center text-outline hover:text-on-surface transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[20px]">close</span>
+              </button>
+            </div>
+
+            {/* Modal Tabs */}
+            <div className="px-6 sm:px-8 pt-4 border-b border-outline-variant/25 flex items-center gap-2 bg-surface-container-lowest">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditModalTab("info");
+                  setEditError(null);
+                }}
+                className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  editModalTab === "info"
+                    ? "border-secondary text-secondary"
+                    : "border-transparent text-outline hover:text-on-surface"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]">badge</span>
+                Thông tin hồ sơ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditModalTab("password");
+                  setEditError(null);
+                }}
+                className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  editModalTab === "password"
+                    ? "border-secondary text-secondary"
+                    : "border-transparent text-outline hover:text-on-surface"
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]">lock_reset</span>
+                Đổi mật khẩu
+              </button>
+            </div>
+
+            {/* Modal Content */}
+            <div className="p-6 sm:p-8 overflow-y-auto space-y-6">
+              {editError && (
+                <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px]">error</span>
+                  <span>{editError}</span>
+                </div>
+              )}
+
+              {editModalTab === "info" ? (
+                <form onSubmit={handleSaveProfileInfo} className="space-y-6">
+                  {/* Avatar Picker Section */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+                      <div className="relative w-20 h-20 rounded-2xl overflow-hidden ring-2 ring-secondary/30 flex-shrink-0">
+                        <img
+                          src={editAvatar}
+                          alt="Avatar preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="space-y-2 flex-1">
+                        <div className="text-xs font-bold text-on-surface">
+                          Ảnh đại diện sinh viên
+                        </div>
+                        <p className="text-[11px] text-outline">
+                          Tải ảnh từ thiết bị của bạn (JPG, PNG tối đa 4MB) hoặc chọn từ bộ ảnh Campus bên dưới.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={handleAvatarFileChange}
+                            className="hidden"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">upload</span>
+                            Tải ảnh lên
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCustomUrlInput((v) => !v)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant/50 bg-surface-container-lowest text-on-surface text-xs font-semibold hover:bg-surface-container-low transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">link</span>
+                            Dán URL ảnh
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {showCustomUrlInput && (
+                      <div className="flex items-center gap-2 pt-2">
+                        <input
+                          type="url"
+                          value={customAvatarUrl}
+                          onChange={(e) => setCustomAvatarUrl(e.target.value)}
+                          placeholder="https://images.unsplash.com/..."
+                          className="flex-1 px-3.5 py-2 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-xs text-on-surface focus:outline-none focus:border-secondary"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleApplyCustomAvatarUrl}
+                          className="px-3.5 py-2 rounded-xl bg-secondary text-on-secondary text-xs font-semibold cursor-pointer"
+                        >
+                          Áp dụng
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Preset Campus Avatars */}
+                    <div className="pt-2 border-t border-outline-variant/20">
+                      <span className="block text-[11px] font-semibold text-outline mb-2.5">
+                        Hoặc chọn nhanh ảnh đại diện mẫu:
+                      </span>
+                      <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                        {PRESET_AVATARS.map((preset) => {
+                          const isSelected = editAvatar === preset.url;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => setEditAvatar(preset.url)}
+                              className={`relative w-11 h-11 rounded-xl overflow-hidden flex-shrink-0 transition-all cursor-pointer ${
+                                isSelected
+                                  ? "ring-2 ring-secondary scale-105"
+                                  : "opacity-75 hover:opacity-100 ring-1 ring-outline-variant/40"
+                              }`}
+                              title={preset.label}
+                            >
+                              <img
+                                src={preset.url}
+                                alt={preset.label}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Form Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Họ và tên <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={100}
+                        value={editFullName}
+                        onChange={(e) => setEditFullName(e.target.value)}
+                        placeholder="Nhập họ và tên đầy đủ"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Số điện thoại liên hệ
+                      </label>
+                      <input
+                        type="tel"
+                        value={editPhone}
+                        onChange={(e) => setEditPhone(e.target.value)}
+                        placeholder="0901234567"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Trường Đại học / Campus
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={150}
+                        value={editUniversity}
+                        onChange={(e) => setEditUniversity(e.target.value)}
+                        placeholder="VD: ĐH Bách Khoa Hà Nội (HUST)"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Khoa / Chuyên ngành
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={editDepartment}
+                        onChange={(e) => setEditDepartment(e.target.value)}
+                        placeholder="VD: Kỹ thuật Máy tính"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quick University Chips */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-semibold text-outline">
+                      Chọn nhanh cơ sở đào tạo:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {UNIVERSITY_SUGGESTIONS.map((uni) => (
+                        <button
+                          key={uni}
+                          type="button"
+                          onClick={() => setEditUniversity(uni)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                            editUniversity === uni
+                              ? "bg-secondary text-on-secondary"
+                              : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high"
+                          }`}
+                        >
+                          {uni}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Bio Textarea */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-on-surface">
+                      Giới thiệu bản thân &amp; Ghi chú giao nhận
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={350}
+                      value={editBio}
+                      onChange={(e) => setEditBio(e.target.value)}
+                      placeholder="Chia sẻ đôi nét về chuyên ngành, thiết bị bạn thường chia sẻ hoặc khung giờ nhận đồ tại Campus..."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary resize-none"
+                    />
+                    <div className="flex justify-between text-[11px] text-outline">
+                      <span>Hiển thị công khai khi các thành viên khác nhấn vào hồ sơ của bạn</span>
+                      <span>{editBio.length}/350</span>
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="pt-3 border-t border-outline-variant/30 flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditModalOpen(false)}
+                      className="px-4 py-2.5 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
+                    >
+                      Hủy bỏ
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={editSaving}
+                      className="btn-unilend-cta px-6 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">save</span>
+                      <span>{editSaving ? "Đang lưu..." : "Lưu thay đổi"}</span>
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleSavePassword} className="space-y-5">
+                  <div className="p-4 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 text-xs text-on-surface-variant flex items-start gap-3">
+                    <span className="material-symbols-outlined text-[18px] text-secondary mt-0.5">
+                      shield_lock
+                    </span>
+                    <div>
+                      <p className="font-semibold text-on-surface">Bảo mật tài khoản Campus (.edu)</p>
+                      <p className="mt-0.5">
+                        Sử dụng mật khẩu tối thiểu 6 ký tự kết hợp chữ và số để bảo vệ các giao dịch ký quỹ Escrow của bạn.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Mật khẩu hiện tại
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        value={oldPassword}
+                        onChange={(e) => setOldPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Mật khẩu mới
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Ít nhất 6 ký tự"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-on-surface">
+                        Xác nhận mật khẩu mới
+                      </label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Nhập lại mật khẩu mới"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/50 bg-surface-container-lowest text-sm text-on-surface focus:outline-none focus:border-secondary"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-outline-variant/30 flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditModalOpen(false)}
+                      className="px-4 py-2.5 rounded-xl border border-outline-variant/50 text-xs font-bold text-on-surface hover:bg-surface-container-low transition-colors cursor-pointer"
+                    >
+                      Hủy bỏ
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={passwordSaving}
+                      className="btn-unilend-cta px-6 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">key</span>
+                      <span>{passwordSaving ? "Đang cập nhật..." : "Cập nhật mật khẩu"}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <footer className="w-full bg-[#f8f9ff] border-t border-[#c6c6cd]/30 py-6">

@@ -8,6 +8,8 @@ import {
   CATEGORY_LABELS_VI,
   CATEGORY_TABS,
   CONDITION_LABELS_VI,
+  formatVnd,
+  HANDOVER_LABELS_VI,
   mergeBackendItemsWithCatalog,
   POPULAR_TAGS,
   RENTAL_ITEMS,
@@ -143,7 +145,7 @@ export default function HomePage() {
           <div className="lg:col-span-6 xl:col-span-5 flex flex-col justify-center pt-2 lg:pt-0">
             <div className="bg-white/80 border border-black/5 text-[#555A68] rounded-full px-3.5 py-1 text-xs font-semibold uppercase tracking-wider inline-flex items-center gap-2 mb-5 shadow-xs backdrop-blur-sm w-fit">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              Cộng đồng Chia sẻ Thiết bị Sinh viên • Campus Commons
+              Cộng đồng Chia sẻ Thiết bị Sinh viên • Khu vực Hà Nội
             </div>
 
             {/* Main Headline */}
@@ -156,8 +158,8 @@ export default function HomePage() {
             {/* Subtitle Description */}
             <p className="text-sm sm:text-base text-[#555A68] leading-relaxed max-w-lg mb-7 font-normal">
               Khám phá hơn {itemsSource.length} thiết bị công nghệ, máy ảnh, âm thanh và dụng cụ
-              chuyên nghiệp từ cộng đồng sinh viên đã xác thực (.edu). Nhận đồ nhanh qua Smart
-              Locker 24/7 cùng bảo hiểm SafeGuarantee™ $5,000.
+              chuyên nghiệp từ cộng đồng sinh viên các trường đại học tại Hà Nội (.edu). Nhận đồ
+              linh hoạt qua Smart Locker 24/7, gặp mặt trực tiếp hoặc ship nội thành Hà Nội.
             </p>
 
             {/* Pill Search Bar */}
@@ -252,7 +254,7 @@ export default function HomePage() {
                   />
                   <div className="absolute top-3 left-3 bg-white/90 backdrop-blur-sm text-[#0D0E12] border border-black/5 text-xs font-semibold px-3 py-1 rounded-full flex items-center gap-1.5 shadow-sm">
                     <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Sẵn sàng cho thuê • Smart Locker Khu A
+                    Sẵn sàng cho thuê • Bách Khoa, Hà Nội
                   </div>
                   <div className="absolute bottom-3 left-3 bg-white/90 backdrop-blur-sm text-[#0D0E12] border border-black/5 text-xs font-semibold px-3 py-1 rounded-full shadow-sm">
                     Bảo vệ SafeGuarantee™ • Nhận máy 24/7
@@ -262,18 +264,18 @@ export default function HomePage() {
                 <div className="flex items-center justify-between pt-1">
                   <div className="flex items-center gap-2.5">
                     <img
-                      src={RENTAL_ITEMS[0].ownerAvatar}
+                      src={RENTAL_ITEMS[0].ownerAvatar} onClick={() => { window.location.href = `/users/${RENTAL_ITEMS[0].ownerId}`; }} title={`Xem hồ sơ ${RENTAL_ITEMS[0].ownerName}`}
                       alt={RENTAL_ITEMS[0].ownerName}
-                      className="w-9 h-9 rounded-full object-cover border border-black/10"
+                      className="w-9 h-9 rounded-full object-cover border border-black/10 cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
                     />
                     <div>
                       <div className="flex items-center gap-1">
-                        <span className="text-sm font-semibold text-[#0D0E12]">{RENTAL_ITEMS[0].ownerName}</span>
+                        <Link href={`/users/${RENTAL_ITEMS[0].ownerId}`} className="text-sm font-semibold text-[#0D0E12] hover:text-secondary transition-colors">{RENTAL_ITEMS[0].ownerName}</Link>
                         <span className="material-symbols-outlined text-purple-600 text-[15px] fill-icon">
                           verified
                         </span>
                       </div>
-                      <p className="text-xs text-neutral-400">{RENTAL_ITEMS[0].ownerUniversity} • Khu Công Nghệ (0.4 km)</p>
+                      <p className="text-xs text-neutral-400">{RENTAL_ITEMS[0].ownerUniversity} • Hai Bà Trưng, Hà Nội</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-1 bg-white/90 px-2.5 py-1 rounded-full border border-black/5 text-xs font-semibold text-[#0D0E12] shadow-xs">
@@ -298,7 +300,7 @@ export default function HomePage() {
                     href="/items/sony-a7-iv"
                     className="btn-unilend-cta text-xs font-semibold px-4 py-2 rounded-full flex-shrink-0 cursor-pointer"
                   >
-                    Thuê ngay • $45/ngày
+                    Thuê ngay • {formatVnd(RENTAL_ITEMS[0].pricePerDay)}/ngày
                   </Link>
                 </div>
               </div>
@@ -374,8 +376,8 @@ export default function HomePage() {
                 Bảo Vệ SafeGuarantee™
               </h3>
               <p className="text-sm text-[#666D80] leading-relaxed">
-                Mọi thành viên đều xác thực email học thuật (.edu) kèm điểm uy tín minh bạch và quỹ
-                bảo hiểm thiết bị lên tới $5,000.
+                Mọi thành viên tại Hà Nội đều xác thực email học thuật (.edu) kèm điểm uy tín minh bạch và quỹ
+                bảo hiểm thiết bị lên tới 35.000.000đ.
               </p>
             </div>
 
@@ -679,20 +681,25 @@ export default function HomePage() {
                             {item.title}
                           </h4>
                         </Link>
-                        <div className="flex items-center text-body-sm text-outline mt-1.5">
-                          <span className="material-symbols-outlined text-sm mr-1">
-                            location_on
+                        <div className="flex items-center justify-between gap-2 text-body-sm text-outline mt-1.5">
+                          <div className="flex items-center min-w-0">
+                            <span className="material-symbols-outlined text-sm mr-1 shrink-0">
+                              location_on
+                            </span>
+                            <span className="line-clamp-1">{item.location}</span>
+                          </div>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-surface-container text-primary shrink-0">
+                            {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]}
                           </span>
-                          <span className="line-clamp-1">{item.location}</span>
                         </div>
                         <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-outline-variant/15 text-xs text-on-surface-variant">
                           <img
-                            src={item.ownerAvatar}
+                            src={item.ownerAvatar} onClick={() => { window.location.href = `/users/${item.ownerId}`; }} title={`Xem hồ sơ ${item.ownerName}`}
                             alt={item.ownerName}
-                            className="w-5 h-5 rounded-full object-cover border border-outline-variant/40 flex-shrink-0"
+                            className="w-5 h-5 rounded-full object-cover border border-outline-variant/40 flex-shrink-0 cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
                           />
                           <span className="truncate">
-                            Chủ máy: <strong className="text-primary font-semibold">{item.ownerName}</strong>
+                            Chủ máy: <Link href={`/users/${item.ownerId}`} className="text-primary font-semibold hover:text-secondary transition-colors">{item.ownerName}</Link>
                           </span>
                           <span className="text-outline">•</span>
                           <span className="truncate text-outline">{item.ownerUniversity}</span>
@@ -702,9 +709,9 @@ export default function HomePage() {
                       <div className="pt-4 mt-4 border-t border-outline-variant/20 flex items-center justify-between">
                         <div>
                           <span className="text-title-lg font-bold text-primary">
-                            ${item.pricePerDay}
+                            {formatVnd(item.pricePerDay)}
                           </span>
-                          <span className="text-body-sm text-outline">/ngày</span>
+                          <span className="text-body-sm text-outline"> / ngày</span>
                         </div>
                         <Link
                           className="inline-flex items-center text-label-lg text-primary hover:text-secondary group-hover:translate-x-0.5 transition-transform"
@@ -819,7 +826,7 @@ export default function HomePage() {
                   <span className="text-2xl sm:text-3xl font-extrabold text-[#0D0E12] tracking-tight">
                     14,200+
                   </span>
-                  <span className="text-xs text-neutral-500 mt-1">Trên 18 cơ sở đại học</span>
+                  <span className="text-xs text-neutral-500 mt-1">Tại các trường đại học Hà Nội</span>
                 </div>
                 <div className="p-6 rounded-2xl bg-white/90 border border-black/[0.04] shadow-xs flex flex-col">
                   <span className="text-xs font-semibold text-neutral-400 uppercase tracking-wider mb-1">
@@ -844,7 +851,7 @@ export default function HomePage() {
                     Bảo hiểm UniLend
                   </span>
                   <span className="text-2xl sm:text-3xl font-extrabold text-[#0D0E12] tracking-tight">
-                    $5,000
+                    35 Triệu đ
                   </span>
                   <span className="text-xs text-neutral-500 mt-1">
                     Bảo vệ toàn diện mỗi đơn thuê

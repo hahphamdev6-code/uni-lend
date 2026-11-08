@@ -1,0 +1,3 @@
+ALTER TABLE users
+    ADD COLUMN department VARCHAR(120) NULL,
+    ADD COLUMN bio VARCHAR(350) NULL;

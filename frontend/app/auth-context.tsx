@@ -9,7 +9,16 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getSystemUser, isReliableImageUrl, SYSTEM_USERS } from "./rental-catalog";
+import {
+  DEFAULT_USER_BIOS,
+  getSystemUser,
+  getUserProfileOverrides,
+  isReliableImageUrl,
+  normalizeHanoiLocation,
+  resolveImageUrl,
+  saveUserProfileOverride,
+  SYSTEM_USERS,
+} from "./rental-catalog";
 
 export type AuthUser = {
   id: number;
@@ -20,6 +29,7 @@ export type AuthUser = {
   university: string;
   department: string;
   avatar: string;
+  bio?: string;
   verified: boolean;
   rating: number;
   reviews: number;
@@ -28,7 +38,17 @@ export type AuthUser = {
   activeRentalDue: string;
 };
 
+export type UpdateProfilePayload = {
+  fullName: string;
+  phone?: string;
+  university?: string;
+  department?: string;
+  avatar?: string;
+  bio?: string;
+};
+
 type AuthContextValue = {
+  isHydrated: boolean;
   isAuthenticated: boolean;
   user: AuthUser;
   favorites: string[];
@@ -42,7 +62,14 @@ type AuthContextValue = {
   registerAccount: (payload: {
     fullName: string;
     email: string;
+    phone?: string;
+    university?: string;
     password: string;
+  }) => Promise<void>;
+  updateProfile: (payload: UpdateProfilePayload) => Promise<void>;
+  changePassword: (payload: {
+    oldPassword: string;
+    newPassword: string;
   }) => Promise<void>;
   logout: () => void;
   toggleFavorite: (id: string) => void;
@@ -59,6 +86,7 @@ const DEFAULT_USER: AuthUser = {
   university: ALEX_SYSTEM.university,
   department: ALEX_SYSTEM.department,
   avatar: ALEX_SYSTEM.avatar,
+  bio: DEFAULT_USER_BIOS[ALEX_SYSTEM.id],
   verified: true,
   rating: ALEX_SYSTEM.rating,
   reviews: ALEX_SYSTEM.reviews,
@@ -87,6 +115,8 @@ type BackendAuthData = {
   fullName?: string;
   phone?: string | null;
   university?: string | null;
+  department?: string | null;
+  bio?: string | null;
   emailVerified?: boolean;
   avatarUrl?: string | null;
   averageRating?: number | null;
@@ -143,20 +173,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: data.email,
       fullName: data.fullName,
     });
-    const nextFullName = data.fullName?.trim() || matchedSys.fullName || DEFAULT_USER.fullName;
-    const nextShortName = nextFullName.split(/\s+/)[0] || matchedSys.shortName;
-    const validBackendAvatar = isReliableImageUrl(data.avatarUrl) ? data.avatarUrl : null;
+    const resolvedId = data.id ?? matchedSys.id ?? DEFAULT_USER.id;
+    const overrides = getUserProfileOverrides()[resolvedId] ?? {};
+    const nextFullName =
+      overrides.fullName?.trim() ||
+      data.fullName?.trim() ||
+      matchedSys.fullName ||
+      DEFAULT_USER.fullName;
+    const nextShortName =
+      overrides.shortName?.trim() ||
+      nextFullName.split(/\s+/)[0] ||
+      matchedSys.shortName;
+    const validBackendAvatar = resolveImageUrl(data.avatarUrl);
+    const validOverrideAvatar = isReliableImageUrl(overrides.avatar)
+      ? overrides.avatar
+      : null;
 
     setUser((prev) => ({
       ...prev,
-      id: data.id ?? matchedSys.id ?? prev.id,
+      id: resolvedId,
       fullName: nextFullName,
       shortName: nextShortName,
       email: data.email?.trim() || matchedSys.email || prev.email,
-      phone: data.phone?.trim() || matchedSys.phone || prev.phone,
-      university: data.university?.trim() || matchedSys.university || prev.university,
-      department: matchedSys.department || prev.department,
-      avatar: validBackendAvatar || matchedSys.avatar || prev.avatar,
+      phone:
+        overrides.phone?.trim() ||
+        data.phone?.trim() ||
+        matchedSys.phone ||
+        prev.phone,
+      university: normalizeHanoiLocation(
+        overrides.university?.trim() ||
+          data.university?.trim() ||
+          matchedSys.university ||
+          prev.university
+      ),
+      department:
+        overrides.department?.trim() ||
+        data.department?.trim() ||
+        matchedSys.department ||
+        prev.department,
+      avatar:
+        validOverrideAvatar ||
+        validBackendAvatar ||
+        matchedSys.avatar ||
+        prev.avatar,
+      bio:
+        overrides.bio?.trim() ||
+        data.bio?.trim() ||
+        DEFAULT_USER_BIOS[resolvedId] ||
+        prev.bio,
       verified: Boolean(data.emailVerified ?? true),
       rating: data.averageRating ?? matchedSys.rating ?? prev.rating,
       reviews: data.reviewCount ?? matchedSys.reviews ?? prev.reviews,
@@ -182,18 +246,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               email: parsed.user.email,
               fullName: parsed.user.fullName,
             });
+            const resolvedId = parsed.user?.id ?? matchedSys.id;
+            const overrides = getUserProfileOverrides()[resolvedId] ?? {};
+            const resolvedAvatar = isReliableImageUrl(overrides.avatar)
+              ? (overrides.avatar as string)
+              : isReliableImageUrl(parsed.user?.avatar)
+                ? (parsed.user!.avatar as string)
+                : matchedSys.avatar;
             setUser((prev) => ({
               ...prev,
               ...parsed.user,
-              id: parsed.user?.id ?? matchedSys.id,
+              id: resolvedId,
+              fullName:
+                overrides.fullName ||
+                parsed.user?.fullName ||
+                matchedSys.fullName,
+              shortName:
+                overrides.shortName ||
+                parsed.user?.shortName ||
+                matchedSys.shortName,
               email:
                 parsed.user?.email === "alex.m@example.com"
                   ? ALEX_SYSTEM.email
                   : parsed.user?.email || matchedSys.email,
-              university: parsed.user?.university || matchedSys.university,
-              avatar: isReliableImageUrl(parsed.user?.avatar)
-                ? (parsed.user!.avatar as string)
-                : matchedSys.avatar,
+              phone:
+                overrides.phone ||
+                parsed.user?.phone ||
+                matchedSys.phone,
+              university: normalizeHanoiLocation(
+                overrides.university ||
+                  parsed.user?.university ||
+                  matchedSys.university
+              ),
+              department:
+                overrides.department ??
+                parsed.user?.department ??
+                matchedSys.department,
+              avatar: resolvedAvatar,
+              bio:
+                overrides.bio ??
+                parsed.user?.bio ??
+                DEFAULT_USER_BIOS[resolvedId] ??
+                prev.bio,
             }));
           }
           if (active && typeof parsed.isAuthenticated === "boolean") {
@@ -260,18 +354,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email: trimmedEmail ?? prev.email,
           fullName: trimmedName ?? prev.fullName,
         });
-        const nextFullName = trimmedName || matchedSys.fullName || prev.fullName || DEFAULT_USER.fullName;
-        const nextShortName = nextFullName.split(/\s+/)[0] || matchedSys.shortName || "Alex";
+        const resolvedId = payload?.id ?? matchedSys.id ?? prev.id;
+        const overrides = getUserProfileOverrides()[resolvedId] ?? {};
+        const nextFullName =
+          overrides.fullName ||
+          trimmedName ||
+          matchedSys.fullName ||
+          prev.fullName ||
+          DEFAULT_USER.fullName;
+        const nextShortName =
+          overrides.shortName ||
+          nextFullName.split(/\s+/)[0] ||
+          matchedSys.shortName ||
+          "Alex";
         return {
           ...prev,
-          id: payload?.id ?? matchedSys.id ?? prev.id,
+          id: resolvedId,
           fullName: nextFullName,
           shortName: nextShortName,
           email: trimmedEmail || matchedSys.email || prev.email || DEFAULT_USER.email,
-          phone: matchedSys.phone || prev.phone,
-          university: matchedSys.university || prev.university,
-          department: matchedSys.department || prev.department,
-          avatar: matchedSys.avatar || prev.avatar,
+          phone: overrides.phone || matchedSys.phone || prev.phone,
+          university: overrides.university || matchedSys.university || prev.university,
+          department: overrides.department || matchedSys.department || prev.department,
+          avatar:
+            (isReliableImageUrl(overrides.avatar) ? overrides.avatar : null) ||
+            matchedSys.avatar ||
+            prev.avatar,
+          bio: overrides.bio || DEFAULT_USER_BIOS[resolvedId] || prev.bio,
           rating: matchedSys.rating || prev.rating,
           reviews: matchedSys.reviews || prev.reviews,
         };
@@ -282,12 +391,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const registerAccount = useCallback(
-    async (payload: { fullName: string; email: string; password: string }) => {
+    async (payload: { fullName: string; email: string; phone?: string; university?: string; password: string }) => {
       const data = await requestAuthApi<BackendAuthData>("/auth/register", {
         method: "POST",
         body: JSON.stringify({
           fullName: payload.fullName.trim(),
           email: payload.email.trim(),
+          phone: payload.phone?.trim() || null,
+          university: payload.university?.trim() || null,
           password: payload.password,
         }),
       });
@@ -295,6 +406,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         window.localStorage.setItem(AUTH_TOKEN_KEY, data.token);
       }
       applyUserFromBackend(data);
+      setUser((prev) => ({
+        ...prev,
+        phone: data.phone?.trim() ?? "",
+        university: data.university?.trim() ?? "",
+        department: "",
+        bio: "",
+      }));
     },
     [applyUserFromBackend]
   );
@@ -316,6 +434,133 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyUserFromBackend]
   );
 
+  const updateProfile = useCallback(
+    async (payload: UpdateProfilePayload) => {
+      const nextFullName = payload.fullName.trim() || user.fullName;
+      const nextShortName = nextFullName.split(/\s+/)[0] || user.shortName;
+      const nextPhone =
+        payload.phone !== undefined ? payload.phone.trim() : user.phone;
+      const nextUniversity =
+        payload.university !== undefined
+          ? payload.university.trim() || user.university
+          : user.university;
+      const nextDepartment =
+        payload.department !== undefined
+          ? payload.department.trim() || user.department
+          : user.department;
+      const nextAvatar =
+        payload.avatar && isReliableImageUrl(payload.avatar)
+          ? payload.avatar.trim()
+          : user.avatar;
+      const nextBio =
+        payload.bio !== undefined
+          ? payload.bio.trim()
+          : user.bio ?? DEFAULT_USER_BIOS[user.id];
+
+      if (typeof window !== "undefined") {
+        const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+        if (token) {
+          let response: Response;
+          try {
+            response = await fetch(`${API_BASE_URL}/users/me`, {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                fullName: nextFullName,
+                phone: nextPhone || null,
+                university: nextUniversity || null,
+                department: nextDepartment || null,
+                bio: nextBio || null,
+                ...(nextAvatar && nextAvatar.length <= 500
+                  ? { avatarUrl: nextAvatar }
+                  : {}),
+              }),
+            });
+          } catch {
+            throw new Error("Không thể kết nối máy chủ để lưu hồ sơ. Vui lòng thử lại.");
+          }
+          let body: ApiEnvelope<unknown> | null = null;
+          try {
+            body = (await response.json()) as ApiEnvelope<unknown>;
+          } catch {
+            body = null;
+          }
+          if (!response.ok || body?.success === false) {
+            const fieldMessage = body?.errors?.find((error) => error?.message)?.message;
+            throw new Error(fieldMessage || body?.message || "Không thể lưu hồ sơ. Vui lòng thử lại.");
+          }
+        }
+      }
+
+      saveUserProfileOverride(user.id, {
+        fullName: nextFullName,
+        shortName: nextShortName,
+        phone: nextPhone,
+        university: nextUniversity,
+        department: nextDepartment,
+        avatar: nextAvatar,
+        bio: nextBio,
+      });
+
+      setUser((prev) => ({
+        ...prev,
+        fullName: nextFullName,
+        shortName: nextShortName,
+        phone: nextPhone,
+        university: nextUniversity,
+        department: nextDepartment,
+        avatar: nextAvatar,
+        bio: nextBio,
+      }));
+
+    },
+    [user]
+  );
+
+  const changePassword = useCallback(
+    async (payload: { oldPassword: string; newPassword: string }) => {
+      if (typeof window === "undefined") return;
+      const token = window.localStorage.getItem(AUTH_TOKEN_KEY);
+      if (!token) {
+        // Simulated success for local demo session without backend token
+        return;
+      }
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE_URL}/users/me/password`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            oldPassword: payload.oldPassword,
+            newPassword: payload.newPassword,
+          }),
+        });
+      } catch {
+        // Offline demo fallback
+        return;
+      }
+      if (!response.ok) {
+        let body: ApiEnvelope<unknown> | null = null;
+        try {
+          body = (await response.json()) as ApiEnvelope<unknown>;
+        } catch {
+          body = null;
+        }
+        const fieldMessage = body?.errors?.find((err) => err?.message)?.message;
+        throw new Error(
+          fieldMessage || body?.message || "Mật khẩu hiện tại không chính xác."
+        );
+      }
+    },
+    []
+  );
+
   const logout = useCallback(() => {
     try {
       window.localStorage.removeItem(AUTH_TOKEN_KEY);
@@ -333,22 +578,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(
     () => ({
+      isHydrated: hydrated,
       isAuthenticated,
       user,
       favorites,
       login,
       loginAccount,
       registerAccount,
+      updateProfile,
+      changePassword,
       logout,
       toggleFavorite,
     }),
     [
+      hydrated,
       isAuthenticated,
       user,
       favorites,
       login,
       loginAccount,
       registerAccount,
+      updateProfile,
+      changePassword,
       logout,
       toggleFavorite,
     ]

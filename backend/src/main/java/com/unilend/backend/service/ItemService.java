@@ -49,6 +49,8 @@ public class ItemService {
     private final LoanRequestRepository loanRequestRepository;
     private final CurrentUserService currentUserService;
     private final ImageUploadValidator imageUploadValidator;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CloudStorageService cloudStorageService;
 
     @Value("${app.upload.dir:uploads}")
     private String uploadDir;
@@ -190,6 +192,12 @@ public class ItemService {
     // ---- helpers ----
 
     private String storeFile(Long itemId, ImageUploadValidator.ValidatedImage image) {
+        if (cloudStorageService != null) {
+            String cloudUrl = cloudStorageService.uploadImageIfConfigured(image, "unilend/items");
+            if (cloudUrl != null && !cloudUrl.isBlank()) {
+                return cloudUrl;
+            }
+        }
         String filename = UUID.randomUUID() + image.extension();
         Path itemDir = Paths.get(uploadDir, "items", String.valueOf(itemId)).toAbsolutePath().normalize();
         Path target = itemDir.resolve(filename);

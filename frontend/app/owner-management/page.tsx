@@ -9,11 +9,13 @@ import { itemService } from "../../lib/api/itemService";
 import { loanService } from "../../lib/api/loanService";
 import {
   deleteCustomListing,
+  formatVnd,
   getCustomListings,
   getCustomLoanRecords,
   getDeletedListingIds,
   getRentalItemById,
   getSystemUser,
+  HANDOVER_LABELS_VI,
   mergeBackendItemsWithCatalog,
   RENTAL_ITEMS,
   SYSTEM_USERS,
@@ -71,8 +73,8 @@ const INITIAL_OWNER_ORDERS: OwnerRentalOrder[] = [
     statusBadgeColor: "bg-purple-100 text-purple-900 border-purple-300",
     dates: "24/10 – 27/10/2025",
     durationText: "Đã trả lúc 17:45 hôm nay",
-    payoutAmount: 135.0,
-    depositAmount: 150.0,
+    payoutAmount: 540000,
+    depositAmount: 1500000,
     pickupInfo: RENTAL_ITEMS[0].pickupArea ?? RENTAL_ITEMS[0].location,
     hasReturnEvidence: true,
     evidenceThumbnails: [
@@ -95,11 +97,11 @@ const INITIAL_OWNER_ORDERS: OwnerRentalOrder[] = [
     statusBadgeColor: "bg-amber-100 text-amber-900 border-amber-300",
     dates: "30/10 – 02/11/2025 (3 Ngày)",
     durationText: "Nhận 12 phút trước • Tự động hết hạn sau 23 giờ",
-    payoutAmount: 120.0,
-    depositAmount: 150.0,
+    payoutAmount: 360000,
+    depositAmount: 1000000,
     pickupInfo: RENTAL_ITEMS[8].pickupArea ?? RENTAL_ITEMS[8].location,
     renterNote:
-      "Quay phim tài liệu bài tập tốt nghiệp. Cần tính năng lấy nét LiDAR ban đêm.",
+      "Quay phim tài liệu bài tập tốt nghiệp tại Hà Nội. Cần tính năng lấy nét LiDAR ban đêm.",
   },
   {
     id: "#UL-848802",
@@ -116,8 +118,8 @@ const INITIAL_OWNER_ORDERS: OwnerRentalOrder[] = [
     statusBadgeColor: "bg-sky-100 text-sky-900 border-sky-300",
     dates: "29/10 – 01/11/2025",
     durationText: "Ngày mai, 10:00 AM (Sẵn sàng bàn giao)",
-    payoutAmount: 105.0,
-    depositAmount: 180.0,
+    payoutAmount: 420000,
+    depositAmount: 1500000,
     pickupInfo: RENTAL_ITEMS[9].pickupArea ?? RENTAL_ITEMS[9].location,
   },
   {
@@ -135,8 +137,8 @@ const INITIAL_OWNER_ORDERS: OwnerRentalOrder[] = [
     statusBadgeColor: "bg-emerald-100 text-emerald-900 border-emerald-300",
     dates: "25/10 – 29/10/2025",
     durationText: "Đã bàn giao ngày 25/10 lúc 09:15",
-    payoutAmount: 220.0,
-    depositAmount: 300.0,
+    payoutAmount: 800000,
+    depositAmount: 2000000,
     pickupInfo: RENTAL_ITEMS[1].pickupArea ?? RENTAL_ITEMS[1].location,
   },
   {
@@ -154,12 +156,12 @@ const INITIAL_OWNER_ORDERS: OwnerRentalOrder[] = [
     statusBadgeColor: "bg-rose-100 text-rose-900 border-rose-300",
     dates: "22/10 – 25/10/2025",
     durationText: "Đã trả ngày 26/10 • Khiếu nại từ chủ máy",
-    payoutAmount: 66.0,
-    depositAmount: 90.0,
+    payoutAmount: 285000,
+    depositAmount: 800000,
     pickupInfo: RENTAL_ITEMS[5].pickupArea ?? RENTAL_ITEMS[5].location,
     disputeCaseId: "#CS-9912",
     disputeNote:
-      "Báo cáo thiếu đầu hút khe hẹp trong hộp phụ kiện. Đội hỗ trợ hòa giải UniLend đang xử lý vụ việc #CS-9912.",
+      "Báo cáo thiếu đầu hút khe hẹp trong hộp phụ kiện. Đội hỗ trợ hòa giải UniLend Hà Nội đang xử lý vụ việc #CS-9912.",
   },
 ];
 
@@ -461,7 +463,7 @@ function OwnerManagementContent() {
               status: "Completed",
               statusText: "Đã hoàn tất • Đã giải tỏa cọc Escrow",
               statusBadgeColor: "bg-slate-100 text-slate-800 border-slate-300",
-              durationText: "Đã nghiệm thu xong • Giải tỏa $150.00",
+              durationText: `Đã nghiệm thu xong • Giải tỏa ${formatVnd(o.depositAmount)}`,
             }
           : o
       )
@@ -495,7 +497,7 @@ function OwnerManagementContent() {
             </div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-outline-variant/40 rounded-full text-label-md text-on-surface shadow-xs">
               <span className="material-symbols-outlined text-[15px] text-secondary">security</span>
-              <span>Bảo hiểm Chủ thiết bị $100,000</span>
+              <span>Bảo hiểm Chủ thiết bị 50.000.000đ</span>
             </div>
           </div>
         </div>
@@ -859,21 +861,21 @@ function OwnerManagementContent() {
                               </p>
                             </div>
                             <div className="text-right flex-shrink-0">
-                              <span className="text-base font-bold text-primary">${item.pricePerDay}</span>
+                              <span className="text-base font-bold text-primary">{formatVnd(item.pricePerDay)}</span>
                               <span className="block text-[11px] text-outline">/ ngày</span>
                             </div>
                           </div>
 
                           <div className="p-3.5 rounded-xl bg-neutral-50 border border-outline-variant/30 space-y-2 text-xs">
                             <div className="flex items-center justify-between">
-                              <span className="text-outline font-semibold">Trạm giao nhận</span>
+                              <span className="text-outline font-semibold">Phương thức &amp; Trạm</span>
                               <span className="font-semibold text-on-surface truncate max-w-[180px]">
-                                {item.pickupArea || item.location}
+                                {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]} • {item.pickupArea || item.location}
                               </span>
                             </div>
                             <div className="flex items-center justify-between pt-1 border-t border-outline-variant/20">
                               <span className="text-outline font-semibold">Cọc bảo đảm</span>
-                              <span className="font-semibold text-emerald-700">${item.securityDeposit}</span>
+                              <span className="font-semibold text-emerald-700">{formatVnd(item.securityDeposit)}</span>
                             </div>
                           </div>
                         </div>
@@ -1042,19 +1044,19 @@ function OwnerManagementContent() {
                           <div className="flex items-center gap-3">
                             <img
                               alt={order.renterName}
-                              className="w-10 h-10 rounded-full object-cover border border-outline-variant/50"
+                              className="w-10 h-10 rounded-full object-cover border border-outline-variant/50 cursor-pointer hover:ring-2 hover:ring-secondary transition-all" onClick={() => { window.location.href = `/users/${encodeURIComponent(order.renterName)}`; }} title={`Xem hồ sơ ${order.renterName}`}
                               src={order.renterAvatar}
                             />
                             <div>
                               <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-body-md text-primary">
-                                  {order.renterName}
+                                  <Link href={`/users/${encodeURIComponent(order.renterName)}`} className="hover:text-secondary transition-colors">{order.renterName}</Link>
                                 </span>
                                 <span className="material-symbols-outlined text-emerald-600 text-[16px] fill-icon">
                                   verified
                                 </span>
                               </div>
-                              <p className="text-xs text-outline">{order.renterUniversity || "ĐH Quốc Gia TP.HCM"}</p>
+                              <p className="text-xs text-outline">{order.renterUniversity || "ĐH Quốc Gia Hà Nội (VNU)"}</p>
                             </div>
                           </div>
                           <div className="text-right">
@@ -1099,7 +1101,7 @@ function OwnerManagementContent() {
                           <div className="flex justify-between items-center text-body-sm">
                             <span className="text-outline">Thu nhập cho thuê:</span>
                             <span className="font-bold text-emerald-700 text-body-lg">
-                              ${order.payoutAmount.toFixed(2)}
+                              {formatVnd(order.payoutAmount)}
                             </span>
                           </div>
                           <div className="flex justify-between items-center text-xs text-on-surface-variant pt-1 border-t border-outline-variant/20">
@@ -1110,7 +1112,7 @@ function OwnerManagementContent() {
                               Cọc bảo đảm (Escrow):
                             </span>
                             <span className="font-semibold font-mono text-primary">
-                              ${order.depositAmount.toFixed(2)}
+                              {formatVnd(order.depositAmount)}
                             </span>
                           </div>
                         </div>
@@ -1300,11 +1302,11 @@ function OwnerManagementContent() {
             <div className="bg-neutral-50 rounded-xl p-4 border border-outline-variant/30 space-y-2 text-body-sm">
               <div className="flex items-center justify-between">
                 <span className="text-on-surface-variant">Giải tỏa cọc ngay lập tức cho {inspectionModalOrder.renterName}:</span>
-                <span className="font-bold text-primary">${inspectionModalOrder.depositAmount.toFixed(2)} USD</span>
+                <span className="font-bold text-primary">{formatVnd(inspectionModalOrder.depositAmount)}</span>
               </div>
               <div className="flex items-center justify-between font-semibold text-emerald-800">
                 <span>Thu nhập chuyển về tài khoản của bạn:</span>
-                <span className="font-bold text-title-md">${inspectionModalOrder.payoutAmount.toFixed(2)} USD</span>
+                <span className="font-bold text-title-md">{formatVnd(inspectionModalOrder.payoutAmount)}</span>
               </div>
             </div>
 
@@ -1374,10 +1376,10 @@ function OwnerManagementContent() {
                 <img
                   alt={messageRenter.renterName}
                   className="w-10 h-10 rounded-full object-cover"
-                  src={messageRenter.renterAvatar}
+                  src={messageRenter.renterAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(messageRenter.renterName)}`; }}
                 />
                 <div>
-                  <h4 className="font-bold text-primary">Nhắn tin cho {messageRenter.renterName}</h4>
+                  <h4 className="font-bold text-primary">Nhắn tin cho <Link href={`/users/${encodeURIComponent(messageRenter.renterName)}`} className="hover:text-secondary transition-colors">{messageRenter.renterName}</Link></h4>
                   <p className="text-xs text-outline">{messageRenter.id} • {messageRenter.itemTitle}</p>
                 </div>
               </div>

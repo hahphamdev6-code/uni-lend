@@ -42,6 +42,8 @@ public class AuthService {
                 .email(email)
                 .password(passwordEncoder.encode(request.password()))
                 .fullName(request.fullName().trim())
+                .phone(request.phone() == null || request.phone().isBlank() ? null : request.phone().trim())
+                .university(request.university() == null || request.university().isBlank() ? null : request.university().trim())
                 .emailVerified(false)
                 .build();
 

@@ -8,6 +8,8 @@ import {
   CATEGORY_LABELS_VI,
   CATEGORY_TABS,
   CONDITION_LABELS_VI,
+  formatVnd,
+  HANDOVER_LABELS_VI,
   mergeBackendItemsWithCatalog,
   POPULAR_TAGS,
   RENTAL_ITEMS,
@@ -31,10 +33,10 @@ export default function RentalListingsPage() {
   const { isAuthenticated, user, favorites, toggleFavorite, login } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryTab>("All Items");
-  const [locationFilter, setLocationFilter] = useState("Tất cả cơ sở Campus");
-  const [minPrice, setMinPrice] = useState(10);
-  const [maxPrice, setMaxPrice] = useState(250);
-  const [sliderValue, setSliderValue] = useState(250);
+  const [locationFilter, setLocationFilter] = useState("Tất cả khu vực Hà Nội");
+  const [minPrice, setMinPrice] = useState(20000);
+  const [maxPrice, setMaxPrice] = useState(250000);
+  const [sliderValue, setSliderValue] = useState(250000);
   const [selectedConditions, setSelectedConditions] = useState<ItemCondition[]>([
     "Like New",
     "Good",
@@ -42,6 +44,7 @@ export default function RentalListingsPage() {
   ]);
   const [rentalDuration, setRentalDuration] = useState<"Daily" | "Weekly" | "Monthly">("Daily");
   const [localPickup, setLocalPickup] = useState(true);
+  const [directMeetup, setDirectMeetup] = useState(true);
   const [courierDelivery, setCourierDelivery] = useState(true);
   const [availability, setAvailability] = useState<"now" | "upcoming">("now");
   const [sortBy, setSortBy] = useState<SortOption>("Recommended");
@@ -77,6 +80,7 @@ export default function RentalListingsPage() {
   }, []);
 
   const toggleCondition = (cond: ItemCondition) => {
+    setActivePage(1);
     setSelectedConditions((prev) =>
       prev.includes(cond) ? prev.filter((c) => c !== cond) : [...prev, cond]
     );
@@ -85,17 +89,19 @@ export default function RentalListingsPage() {
   const clearAllFilters = () => {
     setSearchQuery("");
     setSelectedCategory("All Items");
-    setLocationFilter("Tất cả cơ sở Campus");
-    setMinPrice(10);
-    setMaxPrice(250);
-    setSliderValue(250);
+    setLocationFilter("Tất cả khu vực Hà Nội");
+    setMinPrice(20000);
+    setMaxPrice(250000);
+    setSliderValue(250000);
     setSelectedConditions(["Like New", "Good", "Fair"]);
     setRentalDuration("Daily");
     setLocalPickup(true);
+    setDirectMeetup(true);
     setCourierDelivery(true);
     setAvailability("now");
     setSortBy("Recommended");
     setShowFavoritesOnly(false);
+    setActivePage(1);
   };
 
   const filteredItems = useMemo(() => {
@@ -107,7 +113,7 @@ export default function RentalListingsPage() {
       const matchesCategory =
         selectedCategory === "All Items" || item.category === selectedCategory;
       const matchesLocation =
-        locationFilter === "Tất cả cơ sở Campus" ||
+        locationFilter === "Tất cả khu vực Hà Nội" ||
         item.location.toLowerCase().includes(locationFilter.toLowerCase());
       const searchableText = [
         item.title,
@@ -123,12 +129,19 @@ export default function RentalListingsPage() {
       const matchesPrice = item.pricePerDay >= minPrice && item.pricePerDay <= maxPrice;
       const matchesCondition =
         selectedConditions.length === 0 || selectedConditions.includes(item.condition);
+      const itemHandover = item.handoverMethod ?? "locker";
+      const matchesHandover =
+        (itemHandover === "locker" && localPickup) ||
+        (itemHandover === "meetup" && directMeetup) ||
+        (itemHandover === "delivery" && courierDelivery) ||
+        (localPickup && directMeetup && courierDelivery);
       return (
         matchesCategory &&
         matchesLocation &&
         matchesQuery &&
         matchesPrice &&
-        matchesCondition
+        matchesCondition &&
+        matchesHandover
       );
     });
 
@@ -150,10 +163,31 @@ export default function RentalListingsPage() {
     minPrice,
     maxPrice,
     selectedConditions,
+    localPickup,
+    directMeetup,
+    courierDelivery,
     sortBy,
     showFavoritesOnly,
     favorites,
   ]);
+
+  const ITEMS_PER_PAGE = 9;
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { "All Items": itemsSource.length };
+    itemsSource.forEach((item) => {
+      counts[item.category] = (counts[item.category] || 0) + 1;
+    });
+    return counts;
+  }, [itemsSource]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / ITEMS_PER_PAGE));
+  const currentPage = Math.min(activePage, totalPages);
+
+  const paginatedItems = useMemo(() => {
+    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+    return filteredItems.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+  }, [filteredItems, currentPage]);
 
   return (
     <div className="text-on-surface antialiased min-h-screen flex flex-col text-body-md relative isolate overflow-x-hidden bg-[#fafbfc]">
@@ -174,30 +208,9 @@ export default function RentalListingsPage() {
         {/* 1. COMPACT HERO SECTION */}
         <section className="mb-10 text-left">
           <div className="max-w-3xl">
-            {isAuthenticated ? (
-              <div className="inline-flex flex-wrap items-center gap-2 px-3.5 py-1.5 rounded-full text-label-md bg-surface-container-lowest/90 backdrop-blur-sm text-on-surface border border-outline-variant/40 shadow-xs mb-3.5">
-                <span className="text-base leading-none">👋</span>
-                <span className="font-semibold text-primary">
-                  Chào mừng trở lại, {user.shortName}
-                </span>
-                <span className="w-1 h-1 rounded-full bg-outline" />
-                <span className="text-on-surface-variant">
-                  Đang thuê: <strong>{user.activeRentalTitle}</strong> ({user.activeRentalDue})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowActiveRentalCard((prev) => !prev)}
-                  className="inline-flex items-center gap-0.5 text-secondary hover:underline font-semibold ml-1 cursor-pointer"
-                >
-                  <span>Xem nhanh</span>
-                  <span className="material-symbols-outlined text-xs">arrow_forward</span>
-                </button>
-              </div>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-label-md tracking-wider uppercase bg-surface-container-low text-on-surface-variant border border-outline-variant/40 mb-3">
-                <span className="w-1.5 h-1.5 rounded-full bg-secondary" /> Kho Thiết Bị Đã Xác Thực
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-label-md tracking-wider uppercase bg-surface-container-low text-on-surface-variant border border-outline-variant/40 mb-3">
+              <span className="w-1.5 h-1.5 rounded-full bg-secondary" /> Kho Thiết Bị Đã Xác Thực (Hà Nội)
+            </span>
 
             {/* Active Rental Quick Summary Drawer */}
             {isAuthenticated && showActiveRentalCard && (
@@ -219,7 +232,7 @@ export default function RentalListingsPage() {
                       {RENTAL_ITEMS[1].title}
                     </p>
                     <p className="text-body-sm text-on-surface-variant">
-                      Chủ thiết bị: {RENTAL_ITEMS[1].ownerName} ({RENTAL_ITEMS[1].ownerUniversity}) • Nhận &amp; trả tại Smart Locker Khu B
+                      Chủ thiết bị: <Link href={`/users/${RENTAL_ITEMS[1].ownerId}`} className="font-semibold text-primary hover:text-secondary transition-colors">{RENTAL_ITEMS[1].ownerName}</Link> ({RENTAL_ITEMS[1].ownerUniversity}) • Nhận &amp; trả tại Smart Locker Khu B
                     </p>
                   </div>
                 </div>
@@ -261,7 +274,10 @@ export default function RentalListingsPage() {
                 <span className="material-symbols-outlined text-outline mr-3">search</span>
                 <input
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setActivePage(1);
+                  }}
                   className="w-full bg-transparent border-0 text-title-md font-normal text-on-surface placeholder:text-outline focus:ring-0 p-0 focus:outline-none"
                   placeholder="Tìm tên thiết bị, thương hiệu hoặc danh mục (VD: Sony A7IV, MacBook, DJI, Bose)..."
                   type="text"
@@ -283,8 +299,11 @@ export default function RentalListingsPage() {
                 <button
                   key={tag}
                   type="button"
-                  onClick={() => setSearchQuery(searchQuery === tag ? "" : tag)}
-                  className={`px-2.5 py-1 text-label-md rounded-full transition-colors ${
+                  onClick={() => {
+                    setSearchQuery(searchQuery === tag ? "" : tag);
+                    setActivePage(1);
+                  }}
+                  className={`px-2.5 py-1 text-label-md rounded-full transition-colors cursor-pointer ${
                     searchQuery === tag
                       ? "bg-primary text-on-primary"
                       : "bg-surface-container-low hover:bg-surface-container text-on-surface"
@@ -298,25 +317,47 @@ export default function RentalListingsPage() {
         </section>
 
         {/* 2. HORIZONTAL CATEGORY SELECTOR */}
-        <section id="categories" className="mb-10 pb-2 border-b border-outline-variant/20">
-          <div className="flex items-center space-x-2.5 overflow-x-auto pb-2 scrollbar-none">
-            {CATEGORY_TABS.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  setSelectedCategory(tab);
-                  setShowFavoritesOnly(false);
-                }}
-                className={
-                  selectedCategory === tab && !showFavoritesOnly
-                    ? "px-4 py-2 rounded-full text-label-lg bg-primary text-on-primary whitespace-nowrap shadow-sm transition-all flex-shrink-0"
-                    : "px-4 py-2 rounded-full text-label-lg bg-surface-container-lowest/90 backdrop-blur-sm text-on-surface-variant border border-outline-variant/30 hover:border-primary hover:text-primary whitespace-nowrap transition-all flex-shrink-0"
-                }
-              >
-                {CATEGORY_LABELS_VI[tab]}
-              </button>
-            ))}
+        <section id="categories" className="mb-10 pb-3 border-b border-outline-variant/20">
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-xs uppercase tracking-wider font-bold text-outline">
+              Danh mục thiết bị ({CATEGORY_TABS.length} nhóm)
+            </span>
+            <span className="text-xs text-outline hidden sm:inline">
+              Nhấn để lọc nhanh sản phẩm
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
+            {CATEGORY_TABS.map((tab) => {
+              const count = categoryCounts[tab] ?? 0;
+              const isSelected = selectedCategory === tab && !showFavoritesOnly;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(tab);
+                    setShowFavoritesOnly(false);
+                    setActivePage(1);
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                    isSelected
+                      ? "bg-primary text-on-primary shadow-xs ring-2 ring-primary/20 scale-[1.02]"
+                      : "bg-surface-container-lowest/90 backdrop-blur-sm text-on-surface-variant border border-outline-variant/30 hover:border-primary hover:text-primary hover:bg-surface-container-low"
+                  }`}
+                >
+                  <span>{CATEGORY_LABELS_VI[tab]}</span>
+                  <span
+                    className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${
+                      isSelected
+                        ? "bg-white/20 text-white"
+                        : "bg-surface-container text-outline"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -338,70 +379,81 @@ export default function RentalListingsPage() {
               </button>
             </div>
 
-            {/* Filter 1: Location */}
+            {/* Filter 1: Location (Khu vực Hà Nội) */}
             <div className="mb-6">
               <label className="block text-label-lg text-primary mb-2" htmlFor="location-select">
-                Khu vực nhận đồ
+                Khu vực nhận đồ (Hà Nội)
               </label>
               <div className="relative">
                 <select
                   id="location-select"
                   value={locationFilter}
-                  onChange={(e) => setLocationFilter(e.target.value)}
+                  onChange={(e) => {
+                    setLocationFilter(e.target.value);
+                    setActivePage(1);
+                  }}
                   className="w-full h-11 bg-surface-container-lowest border border-outline-variant/40 rounded-lg px-3 text-body-md text-on-surface focus:border-primary focus:ring-0 focus:outline-none"
                 >
-                  <option value="Tất cả cơ sở Campus">Tất cả cơ sở Campus</option>
-                  <option value="Khu Công Nghệ">Khu Công Nghệ Trung Tâm</option>
-                  <option value="Cơ Sở Bắc">Cơ Sở Bắc (North Campus)</option>
-                  <option value="Khoa Kiến Trúc">Khoa Kiến Trúc &amp; Xây Dựng</option>
-                  <option value="Khu Ký Túc Xá">Khu Ký Túc Xá &amp; Studio</option>
-                  <option value="Trung Tâm Sinh Viên">Trung Tâm Sinh Viên</option>
+                  <option value="Tất cả khu vực Hà Nội">Tất cả khu vực Hà Nội</option>
+                  <option value="Hai Bà Trưng">Hai Bà Trưng (Bách - Kinh - Xây)</option>
+                  <option value="Cầu Giấy">Cầu Giấy (ĐHQG &amp; Công Nghệ)</option>
+                  <option value="Đống Đa">Đống Đa (Ngoại Thương - Chùa Láng)</option>
+                  <option value="Thanh Xuân">Thanh Xuân (ĐH Kiến Trúc)</option>
+                  <option value="Nam Từ Liêm">Nam Từ Liêm - Mỹ Đình</option>
                 </select>
               </div>
             </div>
 
-            {/* Filter 2: Daily Price Range */}
+            {/* Filter 2: Daily Price Range (VNĐ) */}
             <div className="mb-6">
               <div className="flex items-center justify-between mb-2">
                 <label className="text-label-lg text-primary">Mức giá / ngày</label>
                 <span className="text-label-numeric text-outline">
-                  ${minPrice} - ${maxPrice}+
+                  {formatVnd(minPrice)} - {formatVnd(maxPrice)}
                 </span>
               </div>
               <div className="flex items-center gap-2 mb-3">
                 <div className="relative w-1/2">
-                  <span className="absolute left-2.5 top-2.5 text-body-sm text-outline">$</span>
                   <input
                     type="number"
                     min={0}
+                    step={10000}
                     max={maxPrice}
                     value={minPrice}
-                    onChange={(e) => setMinPrice(Number(e.target.value) || 0)}
-                    className="w-full h-9 pl-6 pr-2 bg-surface text-body-sm border border-outline-variant/40 rounded-lg text-on-surface focus:border-primary focus:ring-0 focus:outline-none"
+                    onChange={(e) => {
+                      setMinPrice(Number(e.target.value) || 0);
+                      setActivePage(1);
+                    }}
+                    className="w-full h-9 px-2.5 bg-surface text-body-sm border border-outline-variant/40 rounded-lg text-on-surface focus:border-primary focus:ring-0 focus:outline-none"
                   />
                 </div>
                 <span className="text-outline text-body-sm">đến</span>
                 <div className="relative w-1/2">
-                  <span className="absolute left-2.5 top-2.5 text-body-sm text-outline">$</span>
                   <input
                     type="number"
                     min={minPrice}
-                    max={500}
+                    step={10000}
+                    max={1000000}
                     value={maxPrice}
-                    onChange={(e) => setMaxPrice(Number(e.target.value) || 250)}
-                    className="w-full h-9 pl-6 pr-2 bg-surface text-body-sm border border-outline-variant/40 rounded-lg text-on-surface focus:border-primary focus:ring-0 focus:outline-none"
+                    onChange={(e) => {
+                      setMaxPrice(Number(e.target.value) || 250000);
+                      setActivePage(1);
+                    }}
+                    className="w-full h-9 px-2.5 bg-surface text-body-sm border border-outline-variant/40 rounded-lg text-on-surface focus:border-primary focus:ring-0 focus:outline-none"
                   />
                 </div>
               </div>
               <input
                 type="range"
-                min={10}
-                max={250}
+                min={20000}
+                max={250000}
+                step={10000}
                 value={sliderValue}
                 onChange={(e) => {
                   const next = Number(e.target.value);
                   setSliderValue(next);
                   setMaxPrice(next);
+                  setActivePage(1);
                 }}
                 className="w-full h-1.5 bg-surface-container rounded-lg appearance-none cursor-pointer accent-primary"
               />
@@ -451,7 +503,10 @@ export default function RentalListingsPage() {
                   <button
                     key={dur.key}
                     type="button"
-                    onClick={() => setRentalDuration(dur.key)}
+                    onClick={() => {
+                      setRentalDuration(dur.key);
+                      setActivePage(1);
+                    }}
                     className={
                       rentalDuration === dur.key
                         ? "py-1.5 text-label-md rounded bg-surface-container-lowest text-primary shadow-xs"
@@ -464,29 +519,47 @@ export default function RentalListingsPage() {
               </div>
             </div>
 
-            {/* Filter 5: Fulfillment Method */}
+            {/* Filter 5: Fulfillment Method (3 phương thức tại Hà Nội) */}
             <div className="mb-6">
               <label className="block text-label-lg text-primary mb-2.5">
-                Phương thức giao nhận
+                Phương thức vận chuyển (3 tùy chọn)
               </label>
               <div className="space-y-2">
                 <label className="flex items-center text-body-md text-on-surface-variant cursor-pointer">
                   <input
                     type="checkbox"
                     checked={localPickup}
-                    onChange={(e) => setLocalPickup(e.target.checked)}
+                    onChange={(e) => {
+                      setLocalPickup(e.target.checked);
+                      setActivePage(1);
+                    }}
                     className="rounded border-outline-variant/60 text-primary focus:ring-0 mr-2.5 accent-primary"
                   />
-                  Nhận tại Smart Locker (Miễn phí)
+                  Smart Locker 24/7 (Miễn phí)
+                </label>
+                <label className="flex items-center text-body-md text-on-surface-variant cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={directMeetup}
+                    onChange={(e) => {
+                      setDirectMeetup(e.target.checked);
+                      setActivePage(1);
+                    }}
+                    className="rounded border-outline-variant/60 text-primary focus:ring-0 mr-2.5 accent-primary"
+                  />
+                  Gặp mặt trực tiếp tại trường (Miễn phí)
                 </label>
                 <label className="flex items-center text-body-md text-on-surface-variant cursor-pointer">
                   <input
                     type="checkbox"
                     checked={courierDelivery}
-                    onChange={(e) => setCourierDelivery(e.target.checked)}
+                    onChange={(e) => {
+                      setCourierDelivery(e.target.checked);
+                      setActivePage(1);
+                    }}
                     className="rounded border-outline-variant/60 text-primary focus:ring-0 mr-2.5 accent-primary"
                   />
-                  Giao tận nơi trong khuôn viên
+                  Giao hàng tận nơi Hà Nội (+25.000đ)
                 </label>
               </div>
             </div>
@@ -500,7 +573,10 @@ export default function RentalListingsPage() {
                     type="radio"
                     name="availability"
                     checked={availability === "now"}
-                    onChange={() => setAvailability("now")}
+                    onChange={() => {
+                      setAvailability("now");
+                      setActivePage(1);
+                    }}
                     className="border-outline-variant/60 text-primary focus:ring-0 mr-2.5 accent-primary"
                   />
                   Có sẵn ngay hôm nay
@@ -510,7 +586,10 @@ export default function RentalListingsPage() {
                     type="radio"
                     name="availability"
                     checked={availability === "upcoming"}
-                    onChange={() => setAvailability("upcoming")}
+                    onChange={() => {
+                      setAvailability("upcoming");
+                      setActivePage(1);
+                    }}
                     className="border-outline-variant/60 text-primary focus:ring-0 mr-2.5 accent-primary"
                   />
                   Sắp trống lịch (7 ngày tới)
@@ -528,7 +607,7 @@ export default function RentalListingsPage() {
                   <h2 className="text-title-lg text-primary">
                     {showFavoritesOnly
                       ? `Đang hiển thị ${filteredItems.length} thiết bị yêu thích`
-                      : `Hiển thị ${filteredItems.length} / ${itemsSource.length} thiết bị cho thuê`}
+                      : `Hiển thị ${filteredItems.length} / ${itemsSource.length} thiết bị cho thuê tại Hà Nội`}
                   </h2>
                   {showFavoritesOnly && (
                     <button
@@ -542,7 +621,7 @@ export default function RentalListingsPage() {
                   )}
                 </div>
                 <p className="text-body-sm text-on-surface-variant">
-                  Tất cả thiết bị đều được bảo vệ bởi SafeGuarantee™ $5,000
+                  Chỉ hoạt động trong khu vực Hà Nội • Tất cả thiết bị được bảo vệ bởi SafeGuarantee™ 35.000.000đ
                 </p>
               </div>
               <div className="flex items-center space-x-3">
@@ -550,7 +629,10 @@ export default function RentalListingsPage() {
                   <span className="text-label-md text-outline mr-2">Sắp xếp:</span>
                   <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    onChange={(e) => {
+                      setSortBy(e.target.value as SortOption);
+                      setActivePage(1);
+                    }}
                     className="bg-transparent text-label-lg text-primary border-0 p-0 focus:ring-0 focus:outline-none cursor-pointer"
                   >
                     {SORT_OPTIONS.map((opt) => (
@@ -600,7 +682,7 @@ export default function RentalListingsPage() {
                     : "flex flex-col gap-4"
                 }
               >
-                {filteredItems.map((item) => {
+                {paginatedItems.map((item) => {
                   const isFavorited = isAuthenticated && favorites.includes(item.id);
                   return (
                     <article
@@ -677,20 +759,25 @@ export default function RentalListingsPage() {
                               {item.title}
                             </h3>
                           </Link>
-                          <div className="flex items-center text-body-sm text-outline mt-1.5">
-                            <span className="material-symbols-outlined text-sm mr-1">
-                              location_on
+                          <div className="flex items-center justify-between gap-2 text-body-sm text-outline mt-1.5">
+                            <div className="flex items-center min-w-0">
+                              <span className="material-symbols-outlined text-sm mr-1 shrink-0">
+                                location_on
+                              </span>
+                              <span className="line-clamp-1">{item.location}</span>
+                            </div>
+                            <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-surface-container text-primary shrink-0">
+                              {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]}
                             </span>
-                            <span className="line-clamp-1">{item.location}</span>
                           </div>
                           <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-outline-variant/15 text-xs text-on-surface-variant">
                             <img
-                              src={item.ownerAvatar}
+                              src={item.ownerAvatar} onClick={() => { window.location.href = `/users/${item.ownerId}`; }} title={`Xem hồ sơ ${item.ownerName}`}
                               alt={item.ownerName}
-                              className="w-5 h-5 rounded-full object-cover border border-outline-variant/40 flex-shrink-0"
+                              className="w-5 h-5 rounded-full object-cover border border-outline-variant/40 flex-shrink-0 cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
                             />
                             <span className="truncate">
-                              Chủ máy: <strong className="text-primary font-semibold">{item.ownerName}</strong>
+                              Chủ máy: <Link href={`/users/${item.ownerId}`} className="text-primary font-semibold hover:text-secondary transition-colors">{item.ownerName}</Link>
                             </span>
                             <span className="text-outline">•</span>
                             <span className="truncate text-outline">{item.ownerUniversity}</span>
@@ -700,9 +787,9 @@ export default function RentalListingsPage() {
                         <div className="pt-4 mt-4 border-t border-outline-variant/20 flex items-center justify-between">
                           <div>
                             <span className="text-title-lg font-bold text-primary">
-                              ${item.pricePerDay}
+                              {formatVnd(item.pricePerDay)}
                             </span>
-                            <span className="text-body-sm text-outline">/ngày</span>
+                            <span className="text-body-sm text-outline"> / ngày</span>
                           </div>
                           <Link
                             className="inline-flex items-center text-label-lg text-primary hover:text-secondary group-hover:translate-x-0.5 transition-transform"
@@ -738,55 +825,78 @@ export default function RentalListingsPage() {
             )}
 
             {/* LOAD MORE & PAGINATION BAR */}
-            <div className="mt-12 pt-8 border-t border-outline-variant/20 flex flex-col items-center justify-center gap-4">
-              <div className="text-body-sm text-outline">
-                Đang hiển thị{" "}
-                <span className="font-semibold text-primary">{filteredItems.length}</span> trên tổng
-                số <span className="font-semibold text-primary">{itemsSource.length}</span> thiết bị
+            {filteredItems.length > 0 && (
+              <div className="mt-12 pt-8 border-t border-outline-variant/20 flex flex-col items-center justify-center gap-4">
+                <div className="text-body-sm text-outline">
+                  Đang hiển thị{" "}
+                  <span className="font-semibold text-primary">
+                    {(currentPage - 1) * ITEMS_PER_PAGE + 1} -{" "}
+                    {Math.min(currentPage * ITEMS_PER_PAGE, filteredItems.length)}
+                  </span>{" "}
+                  trên tổng số{" "}
+                  <span className="font-semibold text-primary">{filteredItems.length}</span> thiết bị phù hợp
+                  {totalPages > 1 && ` (Trang ${currentPage} / ${totalPages})`}
+                </div>
+                <div className="w-full max-w-xs bg-surface-container-high h-1.5 rounded-full overflow-hidden mb-2">
+                  <div
+                    className="bg-primary h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          (Math.min(currentPage * ITEMS_PER_PAGE, filteredItems.length) /
+                            Math.max(1, filteredItems.length)) *
+                            100
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+                {totalPages > 1 && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={currentPage === 1}
+                      onClick={() => {
+                        setActivePage((p) => Math.max(1, p - 1));
+                        document.getElementById("listings")?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="px-3.5 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest/80 text-on-surface-variant text-label-lg hover:border-primary hover:text-primary transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Trang trước
+                    </button>
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                      <button
+                        key={page}
+                        type="button"
+                        onClick={() => {
+                          setActivePage(page);
+                          document.getElementById("listings")?.scrollIntoView({ behavior: "smooth" });
+                        }}
+                        className={`w-10 h-10 rounded-lg text-label-lg font-semibold transition-all cursor-pointer ${
+                          currentPage === page
+                            ? "bg-primary text-on-primary shadow-xs ring-2 ring-primary/20"
+                            : "border border-outline-variant/30 bg-surface-container-lowest/80 hover:border-primary text-on-surface-variant"
+                        }`}
+                      >
+                        {page}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={currentPage === totalPages}
+                      onClick={() => {
+                        setActivePage((p) => Math.min(totalPages, p + 1));
+                        document.getElementById("listings")?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="px-3.5 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest/80 text-on-surface-variant text-label-lg hover:border-primary hover:text-primary transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      Trang tiếp
+                    </button>
+                  </div>
+                )}
               </div>
-              <div className="w-full max-w-xs bg-surface-container-high h-1.5 rounded-full overflow-hidden mb-2">
-                <div
-                  className="bg-primary h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.round((filteredItems.length / Math.max(1, itemsSource.length)) * 100)
-                    )}%`,
-                  }}
-                />
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={activePage === 1}
-                  onClick={() => setActivePage((p) => Math.max(1, p - 1))}
-                  className="px-3.5 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest/80 text-on-surface-variant text-label-lg hover:border-primary hover:text-primary transition-all disabled:opacity-40"
-                >
-                  Trang trước
-                </button>
-                {[1, 2].map((page) => (
-                  <button
-                    key={page}
-                    type="button"
-                    onClick={() => setActivePage(page)}
-                    className={
-                      activePage === page
-                        ? "w-10 h-10 rounded-lg bg-primary text-on-primary text-label-lg"
-                        : "w-10 h-10 rounded-lg border border-outline-variant/30 bg-surface-container-lowest/80 hover:border-primary text-on-surface-variant text-label-lg"
-                    }
-                  >
-                    {page}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setActivePage((p) => Math.min(2, p + 1))}
-                  className="px-3.5 py-2 rounded-lg border border-outline-variant/40 bg-surface-container-lowest/80 text-on-surface-variant text-label-lg hover:border-primary hover:text-primary transition-all"
-                >
-                  Trang tiếp
-                </button>
-              </div>
-            </div>
+            )}
           </section>
         </div>
       </main>

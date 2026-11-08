@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { AppHeader } from "../app-header";
 import { loanService } from "../../lib/api/loanService";
 import {
+  formatVnd,
   getRentalItemById,
   updateCustomLoanStatus,
   type RentalListingItem,
@@ -108,8 +109,8 @@ function ReturnYourItemContent() {
     }));
   }, [item]);
 
-  // Form states
-  const [handoverMethod, setHandoverMethod] = useState<"smart_hub" | "courier">("smart_hub");
+  // Form states (3 phương thức hoàn trả tại Hà Nội)
+  const [handoverMethod, setHandoverMethod] = useState<"smart_hub" | "meetup" | "courier">("smart_hub");
   const [timeWindow, setTimeWindow] = useState<"afternoon" | "evening">("evening");
   const [checklist, setChecklist] = useState<ChecklistItem[]>(initialChecklist);
   const [photos, setPhotos] = useState<PhotoEvidence[]>(initialPhotos);
@@ -174,9 +175,10 @@ function ReturnYourItemContent() {
     }
   };
 
-  const depositAmount = item.securityDeposit ?? 150.0;
-  const courierFee = handoverMethod === "courier" ? 15.0 : 0.0;
+  const depositAmount = item.securityDeposit ?? 1000000;
+  const courierFee = handoverMethod === "courier" ? 25000 : 0;
   const estimatedRefund = depositAmount - courierFee;
+  const initialRentalTotal = item.pricePerDay * 3 + 25000;
 
   return (
     <div className="bg-[#fafafd] text-on-surface font-sans antialiased min-h-screen flex flex-col selection:bg-rose-100 selection:text-black">
@@ -233,7 +235,7 @@ function ReturnYourItemContent() {
                   Lên Lịch Hoàn Trả Thành Công!
                 </h3>
                 <p className="text-body-md text-emerald-800 mt-1">
-                  Trạng thái: <strong>Chờ nghiệm thu hoàn trả</strong>. Đang chờ chủ thiết bị xác nhận đã nhận máy tại Smart Locker. Bạn sẽ nhận được thông báo ngay khi hoàn tất kiểm tra và giải tỏa ${depositAmount.toFixed(2)} tiền cọc.
+                  Trạng thái: <strong>Chờ nghiệm thu hoàn trả</strong>. Đang chờ chủ thiết bị xác nhận đã nhận máy. Bạn sẽ nhận được thông báo ngay khi hoàn tất kiểm tra và giải tỏa {formatVnd(depositAmount)} tiền cọc.
                 </p>
               </div>
             </div>
@@ -257,7 +259,7 @@ function ReturnYourItemContent() {
               </h1>
               <p className="mt-2 text-body-lg text-on-surface-variant max-w-2xl font-normal">
                 Hoàn thành danh sách kiểm tra phụ kiện, chọn thời gian giao nhận và nghiệm thu tình trạng máy để bàn giao lại cho{" "}
-                <span className="font-semibold text-on-surface">{item.ownerName} ({item.ownerUniversity})</span>.
+                <Link href={`/users/${item.ownerId}`} className="font-semibold text-on-surface hover:text-secondary transition-colors">{item.ownerName} ({item.ownerUniversity})</Link>.
               </p>
             </div>
 
@@ -334,7 +336,7 @@ function ReturnYourItemContent() {
                   </h3>
                   <p className="text-body-sm text-on-surface-variant flex items-center gap-2 flex-wrap">
                     <span>
-                      Chủ sở hữu: <strong className="text-on-surface font-semibold">{item.ownerName} ({item.ownerUniversity})</strong>
+                      Chủ sở hữu: <Link href={`/users/${item.ownerId}`} className="text-on-surface font-semibold hover:text-secondary transition-colors">{item.ownerName} ({item.ownerUniversity})</Link>
                     </span>
                     <span className="inline-flex items-center text-amber-600 font-semibold text-xs">
                       ★ {(item.ownerRating ?? 5.0).toFixed(1)} ({item.ownerReviews ?? 48} đánh giá)
@@ -367,20 +369,20 @@ function ReturnYourItemContent() {
               </div>
             </section>
 
-            {/* SECTION 2: Handover & Return Method */}
+            {/* SECTION 2: Handover & Return Method (3 phương thức tại Hà Nội) */}
             <section className="bg-white/95 backdrop-blur-md rounded-2xl border border-outline-variant/30 p-6 shadow-xs">
               <div className="flex items-center justify-between pb-4 border-b border-surface-container">
                 <div className="flex items-center gap-2">
                   <span className="material-symbols-outlined text-secondary">local_shipping</span>
                   <h2 className="text-title-lg font-bold text-on-surface">
-                    1. Chọn Phương Thức Giao Nhận
+                    1. Chọn Phương Thức Hoàn Trả (Khu Vực Hà Nội)
                   </h2>
                 </div>
                 <span className="text-label-md text-on-surface-variant font-medium">Bước 1 trên 4</span>
               </div>
 
               <div className="mt-5 grid grid-cols-1 gap-4">
-                {/* Option A: In-Person Smart Hub */}
+                {/* Option A: Smart Locker 24/7 */}
                 <label
                   onClick={() => setHandoverMethod("smart_hub")}
                   className={`relative flex items-start p-4 rounded-xl border-2 cursor-pointer transition-all ${
@@ -401,7 +403,7 @@ function ReturnYourItemContent() {
                   <div className="ml-4 flex-grow">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <p className="text-title-md font-bold text-on-surface flex items-center gap-2">
-                        <span>Gửi tại trạm Smart Locker Campus</span>
+                        <span>Gửi tại trạm Smart Locker 24/7 ({item.pickupArea ?? item.location})</span>
                         <span className="px-2 py-0.5 rounded-full text-label-md bg-emerald-50 text-emerald-800 border border-emerald-200">
                           Miễn phí
                         </span>
@@ -411,7 +413,7 @@ function ReturnYourItemContent() {
                       </span>
                     </div>
                     <p className="text-body-sm text-on-surface-variant mt-1">
-                      Trạm Smart Locker Campus Trung tâm • Ngăn tủ số #B-14 hoặc bàn giao trực tiếp cho chủ máy.
+                      Đặt thiết bị vào ngăn tủ khóa thông minh tại trường ở Hà Nội bằng mã PIN hoàn trả.
                     </p>
                     <div className="mt-2.5 flex items-center gap-4 text-label-md text-on-surface">
                       <span className="inline-flex items-center gap-1 text-emerald-700">
@@ -426,7 +428,41 @@ function ReturnYourItemContent() {
                   </div>
                 </label>
 
-                {/* Option B: Bonded Courier Pickup */}
+                {/* Option B: Gặp mặt trực tiếp tại trường */}
+                <label
+                  onClick={() => setHandoverMethod("meetup")}
+                  className={`relative flex items-start p-4 rounded-xl border cursor-pointer transition-all ${
+                    handoverMethod === "meetup"
+                      ? "border-2 border-primary bg-surface-container-low/40"
+                      : "border-outline-variant/40 bg-white hover:bg-surface-container-low"
+                  }`}
+                >
+                  <div className="flex items-center h-5 mt-1">
+                    <input
+                      checked={handoverMethod === "meetup"}
+                      onChange={() => setHandoverMethod("meetup")}
+                      className="h-4 w-4 text-primary border-outline focus:ring-primary accent-primary"
+                      name="handover_method"
+                      type="radio"
+                    />
+                  </div>
+                  <div className="ml-4 flex-grow">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <p className="text-title-md font-semibold text-on-surface flex items-center gap-2">
+                        <span>Gặp mặt bàn giao trực tiếp cho {item.ownerName}</span>
+                        <span className="px-2 py-0.5 rounded-full text-label-md bg-emerald-50 text-emerald-800 border border-emerald-200">
+                          Miễn phí
+                        </span>
+                      </p>
+                      <span className="text-label-md text-outline">Tại trường ({item.ownerUniversity})</span>
+                    </div>
+                    <p className="text-body-sm text-on-surface-variant mt-1">
+                      Hẹn gặp trực tiếp chủ thiết bị tại khuôn viên trường ở Hà Nội để kiểm tra máy và giải tỏa cọc tại chỗ.
+                    </p>
+                  </div>
+                </label>
+
+                {/* Option C: Shipper nội thành Hà Nội */}
                 <label
                   onClick={() => setHandoverMethod("courier")}
                   className={`relative flex items-start p-4 rounded-xl border cursor-pointer transition-all ${
@@ -447,13 +483,13 @@ function ReturnYourItemContent() {
                   <div className="ml-4 flex-grow">
                     <div className="flex items-center justify-between">
                       <p className="text-title-md font-semibold text-on-surface flex items-center gap-2">
-                        <span>Giao nhận qua Shipper đối tác</span>
-                        <span className="text-label-md text-on-surface-variant font-medium">+$15.00</span>
+                        <span>Giao trả qua Shipper nội thành Hà Nội</span>
+                        <span className="text-label-md text-primary font-semibold">+25.000đ</span>
                       </p>
                       <span className="text-label-md text-outline">Lấy hàng tận nơi</span>
                     </div>
                     <p className="text-body-sm text-on-surface-variant mt-1">
-                      Đối tác giao nhận xác thực của UniLend sẽ đến nhận thiết bị đã đóng gói tại địa chỉ của bạn.
+                      Đối tác giao nhận nội thành Hà Nội của UniLend sẽ đến nhận thiết bị đã đóng gói tại ký túc xá / địa chỉ của bạn.
                     </p>
                   </div>
                 </label>
@@ -726,7 +762,7 @@ function ReturnYourItemContent() {
                 <div className="flex items-center justify-between text-on-surface-variant">
                   <span>Tiền thuê ban đầu (3 Ngày)</span>
                   <span className="font-medium text-on-surface">
-                    $155.50 <span className="text-xs text-emerald-700 font-semibold">(Đã thanh toán)</span>
+                    {formatVnd(initialRentalTotal)} <span className="text-xs text-emerald-700 font-semibold">(Đã thanh toán)</span>
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-on-surface-variant">
@@ -739,18 +775,24 @@ function ReturnYourItemContent() {
                       help_outline
                     </span>
                   </span>
-                  <span className="font-medium text-on-surface">${depositAmount.toFixed(2)}</span>
+                  <span className="font-medium text-on-surface">{formatVnd(depositAmount)}</span>
                 </div>
                 <div className="flex items-center justify-between text-on-surface-variant">
                   <span>Phí trễ hạn / Phạt phát sinh</span>
-                  <span className="font-medium text-emerald-700">$0.00 (Đúng hẹn)</span>
+                  <span className="font-medium text-emerald-700">0đ (Đúng hẹn)</span>
                 </div>
                 <div className="flex items-center justify-between text-on-surface-variant">
                   <span>
-                    Phương thức giao nhận ({handoverMethod === "courier" ? "Giao hàng qua Shipper" : "Smart Locker"})
+                    Phương thức hoàn trả (
+                    {handoverMethod === "courier"
+                      ? "Giao trả qua Shipper Hà Nội"
+                      : handoverMethod === "meetup"
+                        ? "Gặp mặt trực tiếp tại trường"
+                        : "Smart Locker 24/7"}
+                    )
                   </span>
                   <span className={handoverMethod === "courier" ? "font-medium text-primary" : "font-medium text-emerald-700"}>
-                    {handoverMethod === "courier" ? "+$15.00" : "Miễn phí"}
+                    {handoverMethod === "courier" ? "+25.000đ" : "Miễn phí"}
                   </span>
                 </div>
               </div>
@@ -761,14 +803,14 @@ function ReturnYourItemContent() {
                   <p className="text-label-lg font-bold text-on-surface">
                     Số Tiền Dự Kiến Hoàn Lại
                   </p>
-                  <p className="text-body-sm text-outline">Về thẻ Visa kết thúc bằng •••• 4242</p>
+                  <p className="text-body-sm text-outline">Về thẻ/tài khoản ngân hàng đã liên kết</p>
                 </div>
                 <div className="text-right">
                   <span className="text-headline-md font-bold text-primary">
-                    ${estimatedRefund.toFixed(2)}
+                    {formatVnd(estimatedRefund)}
                   </span>
                   <span className="block text-[11px] font-semibold text-emerald-700 uppercase tracking-wide">
-                    {handoverMethod === "smart_hub" ? "Hoàn cọc 100%" : "Sau khi trừ phí vận chuyển"}
+                    {handoverMethod !== "courier" ? "Hoàn cọc 100%" : "Sau khi trừ phí vận chuyển"}
                   </span>
                 </div>
               </div>
@@ -783,7 +825,7 @@ function ReturnYourItemContent() {
                     Giải tỏa tiền cọc tự động:
                   </strong>{" "}
                   Khoản cọc{" "}
-                  <strong className="text-on-surface">${estimatedRefund.toFixed(2)}</strong> sẽ được tự động hoàn trả về tài khoản Visa (đuôi 4242) trong vòng 24 giờ sau khi {item.ownerName} xác nhận đã nhận đồ và hoàn tất nghiệm thu.
+                  <strong className="text-on-surface">{formatVnd(estimatedRefund)}</strong> sẽ được tự động hoàn trả về tài khoản của bạn trong vòng 24 giờ sau khi {item.ownerName} xác nhận đã nhận đồ và hoàn tất nghiệm thu.
                 </div>
               </div>
 

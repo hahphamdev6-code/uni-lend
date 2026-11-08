@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-context";
+import { notificationService } from "../lib/api/notificationService";
 
 type UserHeaderActionsProps = {
   onSelectFavorites?: () => void;
@@ -21,8 +22,35 @@ export function UserHeaderActions({
   const [openMenu, setOpenMenu] = useState<"profile" | "notifications" | "messages" | null>(
     null
   );
-  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(true);
+  const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
+  const [notificationsRead, setNotificationsRead] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return;
+    try {
+      const storageKey = `unilend_notifications_seen_${user.id}`;
+      const isSeen = window.localStorage.getItem(storageKey) === "true";
+      setNotificationsRead(isSeen);
+      setHasUnreadNotifications(!isSeen);
+    } catch {
+      setHasUnreadNotifications(false);
+      setNotificationsRead(true);
+    }
+  }, [isAuthenticated, user?.id]);
+
+  const markNotificationsAsSeen = () => {
+    setHasUnreadNotifications(false);
+    setNotificationsRead(true);
+    if (user?.id) {
+      try {
+        window.localStorage.setItem(`unilend_notifications_seen_${user.id}`, "true");
+      } catch {
+        // ignore storage errors
+      }
+    }
+    void notificationService.markAllRead().catch(() => {});
+  };
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -132,8 +160,11 @@ export function UserHeaderActions({
           type="button"
           aria-label="Thông báo"
           onClick={() => {
-            setOpenMenu((prev) => (prev === "notifications" ? null : "notifications"));
-            setHasUnreadNotifications(false);
+            const next = openMenu === "notifications" ? null : "notifications";
+            setOpenMenu(next);
+            if (next === "notifications") {
+              markNotificationsAsSeen();
+            }
           }}
           className="relative w-9 h-9 rounded-full flex items-center justify-center text-on-surface-variant hover:text-primary hover:bg-surface-container-low transition-colors duration-150 cursor-pointer"
         >
@@ -146,39 +177,77 @@ export function UserHeaderActions({
         {openMenu === "notifications" && (
           <div className="absolute right-0 mt-2.5 w-80 bg-surface-container-lowest/95 rounded-2xl border border-outline-variant/30 shadow-lg p-3 z-50 text-left backdrop-blur-md">
             <div className="flex items-center justify-between pb-2 mb-2 border-b border-outline-variant/20">
-              <span className="text-title-md text-primary font-semibold">Thông báo</span>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-secondary/10 text-secondary">
-                Mới
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-title-md text-primary font-semibold">Thông báo</span>
+                {notificationsRead ? (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
+                    Đã xem
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#f83256]/10 text-[#f83256]">
+                    Mới
+                  </span>
+                )}
+              </div>
+              {!notificationsRead && (
+                <button
+                  type="button"
+                  onClick={markNotificationsAsSeen}
+                  className="text-xs text-secondary hover:underline cursor-pointer font-medium"
+                >
+                  Đánh dấu đã xem
+                </button>
+              )}
             </div>
             <div className="space-y-1.5">
               <button
                 type="button"
-                onClick={handleActiveRentalClick}
-                className="w-full flex items-start gap-2.5 p-2 rounded-xl bg-surface-container-low/70 hover:bg-surface-container-low transition-colors text-left"
+                onClick={() => {
+                  markNotificationsAsSeen();
+                  handleActiveRentalClick();
+                }}
+                className={`w-full flex items-start gap-2.5 p-2 rounded-xl transition-colors text-left cursor-pointer ${
+                  notificationsRead
+                    ? "bg-surface-container-low/40 hover:bg-surface-container-low"
+                    : "bg-surface-container-low/80 hover:bg-surface-container-low"
+                }`}
               >
                 <span className="material-symbols-outlined text-secondary text-lg mt-0.5">
                   schedule
                 </span>
                 <div>
-                  <p className="text-body-sm font-semibold text-primary">
-                    Nhắc lịch trả thiết bị
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-body-sm font-semibold text-primary">
+                      Nhắc lịch trả thiết bị
+                    </p>
+                    {notificationsRead && (
+                      <span className="text-[10px] text-outline font-medium">Đã xem</span>
+                    )}
+                  </div>
                   <p className="text-body-sm text-on-surface-variant">
                     <strong>{user.activeRentalTitle}</strong> ({user.activeRentalDue}).
                   </p>
                 </div>
               </button>
-              <div className="flex items-start gap-2.5 p-2 rounded-xl text-left">
+              <div
+                className={`flex items-start gap-2.5 p-2 rounded-xl text-left ${
+                  notificationsRead ? "bg-surface-container-lowest" : "bg-surface-container-low/40"
+                }`}
+              >
                 <span className="material-symbols-outlined text-emerald-600 text-lg mt-0.5 fill-icon">
                   verified
                 </span>
                 <div>
-                  <p className="text-body-sm font-semibold text-primary">
-                    Đã xác thực sinh viên (.edu)
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-body-sm font-semibold text-primary">
+                      Đã xác thực sinh viên (.edu)
+                    </p>
+                    {notificationsRead && (
+                      <span className="text-[10px] text-outline font-medium">Đã xem</span>
+                    )}
+                  </div>
                   <p className="text-body-sm text-on-surface-variant">
-                    Tài khoản của bạn được bảo vệ bởi gói SafeGuarantee™ $5,000.
+                    Tài khoản của bạn được bảo vệ bởi gói SafeGuarantee™ 35.000.000đ tại khu vực Hà Nội.
                   </p>
                 </div>
               </div>
@@ -213,7 +282,7 @@ export function UserHeaderActions({
             <div className="px-3 py-2.5 mb-1">
               <div className="flex items-center justify-between mb-0.5">
                 <p className="text-title-md text-primary font-bold line-clamp-1">
-                  {user.fullName}
+                  <button type="button" onClick={() => { setOpenMenu(null); router.push("/profile"); }} className="hover:text-secondary transition-colors cursor-pointer text-left">{user.fullName}</button>
                 </p>
                 {user.verified && (
                   <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-container text-secondary flex items-center gap-0.5">
@@ -240,7 +309,7 @@ export function UserHeaderActions({
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-on-surface hover:bg-surface-container-low transition-colors duration-150"
               >
                 <span className="material-symbols-outlined text-lg text-outline">person</span>
-                <span>Hồ sơ cá nhân</span>
+                <span>Hồ sơ &amp; Chỉnh sửa</span>
               </button>
 
               <button

@@ -7,7 +7,10 @@ import { useAuth } from "../auth-context";
 import { AppHeader } from "../app-header";
 import { loanService } from "../../lib/api/loanService";
 import {
+  formatVnd,
   getRentalItemById,
+  HANDOVER_LABELS_VI,
+  type HandoverMethod,
   saveCustomLoanRecord,
   type RentalListingItem,
 } from "../rental-catalog";
@@ -17,9 +20,17 @@ function RentalRequestContent() {
   const searchParams = useSearchParams();
   const itemId = searchParams.get("itemId") || "sony-a7-iv";
   const initialDays = parseInt(searchParams.get("days") || "3", 10) || 3;
-  const initialMode = searchParams.get("mode") === "courier" ? "courier" : "pickup";
+  const rawMode = searchParams.get("mode");
 
   const item: RentalListingItem = useMemo(() => getRentalItemById(itemId), [itemId]);
+  const initialMode: HandoverMethod =
+    rawMode === "delivery" || rawMode === "courier"
+      ? "delivery"
+      : rawMode === "meetup"
+        ? "meetup"
+        : rawMode === "locker" || rawMode === "pickup"
+          ? "locker"
+          : (item.handoverMethod ?? "locker");
   const { isAuthenticated, user, login } = useAuth();
 
   // Schedule & Duration
@@ -32,7 +43,7 @@ function RentalRequestContent() {
     return `${y}-${m}-${d}`;
   }, []);
   const [pickupDate, setPickupDate] = useState(todayStr);
-  const [handoverWindow, setHandoverWindow] = useState("Morning (09:00 AM - 12:00 PM) - Recommended");
+  const [handoverWindow, setHandoverWindow] = useState("Buổi sáng (09:00 - 12:00) - Khuyên dùng");
   const [isEditingPickupDate, setIsEditingPickupDate] = useState(false);
 
   // Quantity & Add-ons
@@ -40,8 +51,8 @@ function RentalRequestContent() {
   const [includeBackupSd, setIncludeBackupSd] = useState(true);
   const [includePadlock, setIncludePadlock] = useState(true);
 
-  // Logistics
-  const [logisticsOption, setLogisticsOption] = useState<"pickup" | "courier">(initialMode);
+  // Logistics (3 methods: locker, meetup, delivery)
+  const [logisticsOption, setLogisticsOption] = useState<HandoverMethod>(initialMode);
 
   // Contact details & Note
   const [phone, setPhone] = useState(user.phone || "0902345678");
@@ -81,14 +92,14 @@ function RentalRequestContent() {
     });
   }, [returnDateObj]);
 
-  // Price calculations
+  // Price calculations (VNĐ - Khu vực Hà Nội)
   const pricePerDay = item.pricePerDay;
   const baseRentalCost = pricePerDay * rentalDays * quantity;
-  const sdCardCost = includeBackupSd ? 5 * rentalDays * quantity : 0;
-  const courierCost = logisticsOption === "courier" ? 15.0 : 0.0;
-  const damageProtectionFee = 12.0;
-  const platformFee = 8.5;
-  const securityDeposit = item.securityDeposit ?? 150.0;
+  const sdCardCost = includeBackupSd ? 15000 * rentalDays * quantity : 0;
+  const courierCost = logisticsOption === "delivery" ? 25000 : 0;
+  const damageProtectionFee = 15000;
+  const platformFee = 10000;
+  const securityDeposit = item.securityDeposit ?? 1000000;
   const totalPayable = baseRentalCost + sdCardCost + courierCost + damageProtectionFee + platformFee;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -299,7 +310,7 @@ function RentalRequestContent() {
                     </span>
                     <span className="text-outline-variant">•</span>
                     <span>
-                      Chủ thiết bị: <strong className="text-on-surface font-medium">{item.ownerName}</strong> ({item.ownerUniversity})
+                      Chủ thiết bị: <Link href={`/users/${item.ownerId}`} className="text-on-surface font-medium hover:text-secondary transition-colors">{item.ownerName}</Link> ({item.ownerUniversity})
                     </span>
                     <span className="text-outline-variant">•</span>
                     <span>{item.ownerReviews ?? 48} lượt đánh giá uy tín</span>
@@ -496,7 +507,7 @@ function RentalRequestContent() {
                         Kèm thẻ nhớ dự phòng SanDisk Extreme Pro 128GB
                       </span>
                       <span className="text-label-lg font-semibold text-primary">
-                        +$5.00 / ngày
+                        +15.000đ / ngày
                       </span>
                     </div>
                     <p className="text-body-sm text-outline mt-0.5">
@@ -529,93 +540,135 @@ function RentalRequestContent() {
               </div>
             </div>
 
-            {/* Section 3: Handover & Logistics Preference */}
+            {/* Section 3: Handover & Logistics Preference (All 3 Methods in Hanoi) */}
             <div className="bg-surface-container-lowest rounded-2xl p-6 border border-outline-variant/30 shadow-xs">
-              <div className="flex items-center gap-2.5 mb-5">
-                <span className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-primary font-bold text-label-lg">
-                  3
-                </span>
-                <div>
-                  <h3 className="text-title-md text-primary font-bold">
-                    Phương Thức Giao Nhận &amp; Hậu Cần
-                  </h3>
-                  <p className="text-body-sm text-outline">
-                    Lựa chọn cách bạn muốn nhận và hoàn trả thiết bị
-                  </p>
+              <div className="flex items-center justify-between gap-2.5 mb-5">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-full bg-surface-container-low flex items-center justify-center text-primary font-bold text-label-lg">
+                    3
+                  </span>
+                  <div>
+                    <h3 className="text-title-md text-primary font-bold">
+                      Phương Thức Giao Nhận &amp; Vận Chuyển (Khu Vực Hà Nội)
+                    </h3>
+                    <p className="text-body-sm text-outline">
+                      Lựa chọn 1 trong 3 hình thức nhận và hoàn trả thiết bị tại Hà Nội
+                    </p>
+                  </div>
                 </div>
+                <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-secondary/10 text-secondary shrink-0">
+                  Ưu tiên: {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]}
+                </span>
               </div>
 
               <div className="space-y-3">
-                {/* Option 1: Local Pickup */}
+                {/* Option 1: Smart Locker 24/7 */}
                 <label
-                  onClick={() => setLogisticsOption("pickup")}
+                  onClick={() => setLogisticsOption("locker")}
                   className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                    logisticsOption === "pickup"
+                    logisticsOption === "locker"
                       ? "border-primary bg-surface/50"
                       : "border-outline-variant/40 bg-surface-container-lowest hover:border-outline-variant"
                   }`}
                 >
                   <input
-                    checked={logisticsOption === "pickup"}
-                    onChange={() => setLogisticsOption("pickup")}
+                    checked={logisticsOption === "locker"}
+                    onChange={() => setLogisticsOption("locker")}
                     className="mt-1 text-primary focus:ring-primary border-outline-variant accent-black"
                     name="logistics_option"
                     type="radio"
                   />
                   <div className="flex-grow">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-on-surface">
-                          Tự nhận tại trạm Smart Locker {item.pickupArea ?? "Campus Trung tâm"}
+                          Smart Locker 24/7 — {item.pickupArea ?? item.location}
                         </span>
                         <span className="text-label-md px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
-                          Miễn phí
+                          Tự động 24/7
                         </span>
                       </div>
-                      <span className="text-label-lg font-bold text-primary">$0.00</span>
+                      <span className="text-label-lg font-bold text-emerald-700 shrink-0">Miễn phí</span>
                     </div>
                     <p className="text-body-sm text-on-surface-variant mt-1.5 flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-[18px] text-outline">
-                        location_on
+                        lock
                       </span>
-                      Địa chỉ ngăn tủ Smart Locker sẽ gửi khi chủ máy duyệt • cách bạn {item.distance ?? "2.4 km"}
+                      Nhận mã PIN mở tủ khóa thông minh tại trường ở Hà Nội • cách bạn {item.distance ?? "0.6 km"}
                     </p>
                   </div>
                 </label>
 
-                {/* Option 2: Direct Courier Delivery */}
+                {/* Option 2: Gặp mặt trực tiếp */}
                 <label
-                  onClick={() => setLogisticsOption("courier")}
-                  className={`flex items-start gap-4 p-4 rounded-xl border cursor-pointer transition-all ${
-                    logisticsOption === "courier"
-                      ? "border-2 border-primary bg-surface/50"
+                  onClick={() => setLogisticsOption("meetup")}
+                  className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                    logisticsOption === "meetup"
+                      ? "border-primary bg-surface/50"
                       : "border-outline-variant/40 bg-surface-container-lowest hover:border-outline-variant"
                   }`}
                 >
                   <input
-                    checked={logisticsOption === "courier"}
-                    onChange={() => setLogisticsOption("courier")}
+                    checked={logisticsOption === "meetup"}
+                    onChange={() => setLogisticsOption("meetup")}
                     className="mt-1 text-primary focus:ring-primary border-outline-variant accent-black"
                     name="logistics_option"
                     type="radio"
                   />
                   <div className="flex-grow">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-on-surface">
-                          Giao nhận trực tiếp qua Shipper
+                          Gặp mặt trực tiếp tại khuôn viên {item.ownerUniversity ?? "Đại học Hà Nội"}
+                        </span>
+                        <span className="text-label-md px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-semibold">
+                          Kiểm máy trực tiếp
+                        </span>
+                      </div>
+                      <span className="text-label-lg font-bold text-emerald-700 shrink-0">Miễn phí</span>
+                    </div>
+                    <p className="text-body-sm text-on-surface-variant mt-1.5 flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[18px] text-outline">
+                        handshake
+                      </span>
+                      Hẹn gặp trực tiếp chủ thiết bị ({item.ownerName}) tại sảnh/thư viện trường ở Hà Nội
+                    </p>
+                  </div>
+                </label>
+
+                {/* Option 3: Giao hàng tận nơi */}
+                <label
+                  onClick={() => setLogisticsOption("delivery")}
+                  className={`flex items-start gap-4 p-4 rounded-xl border-2 cursor-pointer transition-all ${
+                    logisticsOption === "delivery"
+                      ? "border-primary bg-surface/50"
+                      : "border-outline-variant/40 bg-surface-container-lowest hover:border-outline-variant"
+                  }`}
+                >
+                  <input
+                    checked={logisticsOption === "delivery"}
+                    onChange={() => setLogisticsOption("delivery")}
+                    className="mt-1 text-primary focus:ring-primary border-outline-variant accent-black"
+                    name="logistics_option"
+                    type="radio"
+                  />
+                  <div className="flex-grow">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-on-surface">
+                          Giao hàng tận nơi nội thành Hà Nội (Campus Express)
                         </span>
                         <span className="text-label-md px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface font-semibold">
                           Trong ngày
                         </span>
                       </div>
-                      <span className="text-label-lg font-bold text-primary">+$15.00</span>
+                      <span className="text-label-lg font-bold text-primary shrink-0">+25.000đ</span>
                     </div>
                     <p className="text-body-sm text-outline mt-1.5 flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-[18px] text-outline">
                         local_shipping
                       </span>
-                      Giao nhận tận nơi trong khu vực nội thành bởi đối tác giao vận tin cậy
+                      Giao tận ký túc xá hoặc địa chỉ nội thành Hà Nội (Hai Bà Trưng, Cầu Giấy, Đống Đa, Thanh Xuân...)
                     </p>
                   </div>
                 </label>
@@ -750,10 +803,10 @@ function RentalRequestContent() {
               <div className="space-y-3.5 text-body-md text-on-surface pb-5 border-b border-outline-variant/20">
                 <div className="flex items-center justify-between">
                   <span className="text-on-surface-variant">
-                    Giá thuê (${pricePerDay.toFixed(2)} / ngày × {rentalDays} ngày)
+                    Giá thuê ({formatVnd(pricePerDay)} / ngày × {rentalDays} ngày)
                   </span>
                   <span className="font-semibold text-primary">
-                    ${baseRentalCost.toFixed(2)}
+                    {formatVnd(baseRentalCost)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -762,27 +815,27 @@ function RentalRequestContent() {
                 </div>
                 {includeBackupSd && (
                   <div className="flex items-center justify-between">
-                    <span className="text-on-surface-variant">Thẻ nhớ dự phòng SanDisk 128GB ($5/ngày)</span>
-                    <span className="font-semibold text-primary">${sdCardCost.toFixed(2)}</span>
+                    <span className="text-on-surface-variant">Thẻ nhớ dự phòng SanDisk 128GB (15.000đ/ngày)</span>
+                    <span className="font-semibold text-primary">{formatVnd(sdCardCost)}</span>
                   </div>
                 )}
                 <div className="flex items-center justify-between">
                   <span className="text-on-surface-variant">
-                    Giao nhận ({logisticsOption === "courier" ? "Giao hàng tận nơi" : "Nhận tại Smart Locker"})
+                    Giao nhận ({HANDOVER_LABELS_VI[logisticsOption]})
                   </span>
-                  <span className={`font-semibold ${logisticsOption === "pickup" ? "text-emerald-700" : "text-primary"}`}>
-                    {logisticsOption === "pickup" ? "Miễn phí" : `$${courierCost.toFixed(2)}`}
+                  <span className={`font-semibold ${logisticsOption !== "delivery" ? "text-emerald-700" : "text-primary"}`}>
+                    {logisticsOption !== "delivery" ? "Miễn phí" : formatVnd(courierCost)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-on-surface-variant flex items-center gap-1">
                     Bảo hiểm hao mòn thiết bị (Cơ bản)
-                    <span className="material-symbols-outlined text-[16px] text-outline" title="Bảo hiểm hao mòn sự cố lên tới $3,000">
+                    <span className="material-symbols-outlined text-[16px] text-outline" title="Bảo hiểm hao mòn sự cố tại Hà Nội">
                       help_outline
                     </span>
                   </span>
                   <span className="font-semibold text-primary">
-                    ${damageProtectionFee.toFixed(2)}
+                    {formatVnd(damageProtectionFee)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
@@ -793,7 +846,7 @@ function RentalRequestContent() {
                     </span>
                   </span>
                   <span className="font-semibold text-primary">
-                    ${platformFee.toFixed(2)}
+                    {formatVnd(platformFee)}
                   </span>
                 </div>
               </div>
@@ -808,7 +861,7 @@ function RentalRequestContent() {
                     <span className="text-body-sm text-outline">(Chỉ ủy quyền tạm giữ)</span>
                   </div>
                   <span className="text-title-md font-bold text-on-surface">
-                    ${securityDeposit.toFixed(2)}
+                    {formatVnd(securityDeposit)}
                   </span>
                 </div>
                 <p className="text-body-sm text-outline mt-2 leading-relaxed">
@@ -823,11 +876,11 @@ function RentalRequestContent() {
                     Tổng Chi Phí Dự Kiến
                   </span>
                   <span className="text-headline-md font-bold text-primary tracking-tight">
-                    ${totalPayable.toFixed(2)}
+                    {formatVnd(totalPayable)}
                   </span>
                 </div>
                 <span className="text-body-sm text-outline block text-right">
-                  Đã bao gồm thuế và các khoản phí theo quy định
+                  Đã bao gồm thuế và các khoản phí theo quy định (VNĐ)
                 </span>
               </div>
 
@@ -870,7 +923,7 @@ function RentalRequestContent() {
                   <span className="material-symbols-outlined text-emerald-600 text-[18px]">
                     check_circle
                   </span>
-                  <span>Thiết bị đã kiểm định &amp; bảo hiểm giá trị lên tới ${(item.insuredUpTo ?? 3000).toLocaleString("vi-VN")}$</span>
+                  <span>Thiết bị đã kiểm định &amp; bảo hiểm giá trị lên tới {formatVnd(item.insuredUpTo ?? 25000000)}</span>
                 </div>
               </div>
             </div>

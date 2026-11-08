@@ -7,7 +7,9 @@ import com.unilend.backend.dto.user.UserProfileResponse;
 import com.unilend.backend.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 @RestController
 @RequestMapping({"/api/users", "/users"})
@@ -29,6 +31,11 @@ public class UserController {
     @PutMapping("/me")
     public ApiResponse<UserProfileResponse> updateProfile(@Valid @RequestBody UpdateProfileRequest req) {
         return ApiResponse.ok("Cập nhật hồ sơ thành công", userService.updateMyProfile(req));
+    }
+
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<UserProfileResponse> uploadAvatar(@RequestParam("file") MultipartFile file) {
+        return ApiResponse.ok("Tải ảnh đại diện thành công", userService.uploadMyAvatar(file));
     }
 
     @PatchMapping("/me/password")

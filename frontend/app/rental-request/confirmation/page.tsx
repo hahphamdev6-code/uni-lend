@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AppHeader } from "../../app-header";
 import {
+  formatVnd,
   getRentalItemById,
+  HANDOVER_LABELS_VI,
+  type HandoverMethod,
   type RentalListingItem,
 } from "../../rental-catalog";
 
@@ -13,10 +16,18 @@ function RentalConfirmationContent() {
   const searchParams = useSearchParams();
   const itemId = searchParams.get("itemId") || "sony-a7-iv";
   const rentalDays = parseInt(searchParams.get("days") || "3", 10) || 3;
-  const deliveryMode = searchParams.get("mode") === "courier" ? "courier" : "pickup";
+  const rawMode = searchParams.get("mode");
   const referenceId = searchParams.get("ref") || "#UL-849204";
 
   const item: RentalListingItem = useMemo(() => getRentalItemById(itemId), [itemId]);
+  const deliveryMode: HandoverMethod =
+    rawMode === "delivery" || rawMode === "courier"
+      ? "delivery"
+      : rawMode === "meetup"
+        ? "meetup"
+        : rawMode === "locker" || rawMode === "pickup"
+          ? "locker"
+          : (item.handoverMethod ?? "locker");
 
   const [copied, setCopied] = useState(false);
   const [messageModalOpen, setMessageModalOpen] = useState(false);
@@ -39,13 +50,13 @@ function RentalConfirmationContent() {
     year: "numeric",
   })}`;
 
-  // Price calculations
+  // Price calculations (VNĐ - Khu vực Hà Nội)
   const baseCost = item.pricePerDay * rentalDays;
-  const courierCost = deliveryMode === "courier" ? 15.0 : 0.0;
-  const damageProtection = 12.0;
-  const communityFee = 8.5;
+  const courierCost = deliveryMode === "delivery" ? 25000 : 0;
+  const damageProtection = 15000;
+  const communityFee = 10000;
   const totalEstimated = baseCost + courierCost + damageProtection + communityFee;
-  const depositDisplay = item.securityDeposit ?? 150.0;
+  const depositDisplay = item.securityDeposit ?? 1000000;
 
   const handleCopyRef = () => {
     navigator.clipboard.writeText(referenceId.replace("#", ""));
@@ -209,15 +220,17 @@ function RentalConfirmationContent() {
                     <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
                       location_on
                     </span>
-                    Phương Thức Nhận Đồ
+                    Phương Thức Nhận Đồ (Hà Nội)
                   </span>
                   <p className="text-body-md font-semibold text-primary">
-                    {deliveryMode === "courier" ? "Giao hàng qua Shipper" : "Nhận tại Smart Locker"}
+                    {HANDOVER_LABELS_VI[deliveryMode]}
                   </p>
                   <p className="text-body-sm text-on-surface-variant">
-                    {deliveryMode === "courier"
-                      ? "Giao tận nơi khu vực nội thành"
-                      : "Trạm Smart Locker Campus Trung tâm"}
+                    {deliveryMode === "delivery"
+                      ? "Giao tận nơi nội thành Hà Nội (Campus Express)"
+                      : deliveryMode === "meetup"
+                        ? `Hẹn gặp trực tiếp tại ${item.ownerUniversity ?? "Đại học Hà Nội"}`
+                        : item.pickupArea ?? item.location}
                   </p>
                 </div>
 
@@ -230,7 +243,7 @@ function RentalConfirmationContent() {
                   </span>
                   <div className="flex items-baseline gap-2">
                     <p className="text-title-lg font-bold text-primary">
-                      ${totalEstimated.toFixed(2)}
+                      {formatVnd(totalEstimated)}
                     </p>
                     <span className="text-label-md text-on-surface-variant font-normal">
                       (Giá thuê + Phí dịch vụ + Bảo hiểm)
@@ -246,7 +259,7 @@ function RentalConfirmationContent() {
                     Tiền Cọc An Toàn (Escrow)
                   </span>
                   <p className="text-body-md font-medium text-primary">
-                    ${depositDisplay.toFixed(2)}
+                    {formatVnd(depositDisplay)}
                   </p>
                   <p className="text-body-sm text-on-surface-variant">
                     Giải tỏa 100% khi nghiệm thu an toàn
@@ -262,7 +275,7 @@ function RentalConfirmationContent() {
                 <div className="text-body-sm leading-snug">
                   <span className="font-semibold text-primary">Được bảo vệ bởi UniLend Shield.</span>
                   <span className="text-on-surface-variant ml-1">
-                    Bảo hiểm thiết bị lên đến $5,000. Hủy miễn phí trước 24 giờ so với lịch hẹn nhận đồ.
+                    Bảo hiểm thiết bị lên đến {formatVnd(item.insuredUpTo ?? 25000000)}. Hủy miễn phí trước 24 giờ so với lịch hẹn nhận đồ.
                   </span>
                 </div>
               </div>
@@ -272,7 +285,7 @@ function RentalConfirmationContent() {
             <div className="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-xl bg-surface-container-lowest/70 border border-outline-variant/30">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-900 text-white flex items-center justify-center font-bold text-sm flex-shrink-0">
-                  <img src={item.ownerAvatar} alt={item.ownerName} className="w-full h-full object-cover" />
+                  <Link href={`/users/${item.ownerId}`} className="w-full h-full block" title={`Xem hồ sơ ${item.ownerName}`}><img src={item.ownerAvatar} alt={item.ownerName} className="w-full h-full object-cover" /></Link>
                 </div>
                 <div>
                   <p className="text-body-md font-semibold text-primary leading-tight">
@@ -330,7 +343,7 @@ function RentalConfirmationContent() {
             <div className="flex items-center justify-between pb-4 border-b border-outline-variant/20">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full overflow-hidden bg-slate-900 text-white flex items-center justify-center font-bold text-sm">
-                  <img src={item.ownerAvatar} alt={item.ownerName} className="w-full h-full object-cover" />
+                  <Link href={`/users/${item.ownerId}`} className="w-full h-full block" title={`Xem hồ sơ ${item.ownerName}`}><img src={item.ownerAvatar} alt={item.ownerName} className="w-full h-full object-cover" /></Link>
                 </div>
                 <div>
                   <h4 className="font-bold text-primary">Nhắn tin cho {item.ownerName}</h4>
@@ -424,27 +437,31 @@ function RentalConfirmationContent() {
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Đơn giá ngày:</span>
-                <span>${item.pricePerDay.toFixed(2)} / ngày</span>
+                <span>{formatVnd(item.pricePerDay)} / ngày</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Thời lượng:</span>
-                <span>{rentalDays} ngày (${baseCost.toFixed(2)})</span>
+                <span>{rentalDays} ngày ({formatVnd(baseCost)})</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Giao nhận:</span>
-                <span>{deliveryMode === "courier" ? "$15.00 (Shipper)" : "Miễn phí (Smart Locker)"}</span>
+                <span>
+                  {deliveryMode === "delivery"
+                    ? `${formatVnd(courierCost)} (Ship nội thành Hà Nội)`
+                    : `Miễn phí (${HANDOVER_LABELS_VI[deliveryMode]})`}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Bảo hiểm hao mòn:</span>
-                <span>${damageProtection.toFixed(2)}</span>
+                <span>{formatVnd(damageProtection)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-on-surface-variant">Phí dịch vụ UniLend:</span>
-                <span>${communityFee.toFixed(2)}</span>
+                <span>{formatVnd(communityFee)}</span>
               </div>
               <div className="pt-2 border-t flex justify-between font-bold text-primary text-body-lg">
                 <span>Tổng chi phí:</span>
-                <span>${totalEstimated.toFixed(2)}</span>
+                <span>{formatVnd(totalEstimated)}</span>
               </div>
               <div className="p-3 bg-surface-container-low rounded-lg text-xs text-on-surface-variant">
                 Trạng thái thanh toán: <strong>Đang ủy quyền tạm giữ chờ duyệt</strong>. Tài khoản của bạn sẽ không bị trừ tiền cho đến khi hoàn tất giao nhận.

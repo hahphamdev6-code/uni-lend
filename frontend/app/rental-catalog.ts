@@ -51,6 +51,52 @@ export type ProductSpecification = {
   value: string;
 };
 
+export type HandoverMethod = "locker" | "meetup" | "delivery";
+
+export const HANDOVER_LABELS_VI: Record<HandoverMethod, string> = {
+  locker: "Smart Locker 24/7",
+  meetup: "Gặp mặt trực tiếp",
+  delivery: "Giao hàng tận nơi (Hà Nội)",
+};
+
+export function normalizeVndAmount(amount?: number | null): number {
+  if (!amount || Number.isNaN(amount)) return 0;
+  if (amount > 0 && amount < 1000) {
+    return Math.round(amount * 1000);
+  }
+  return Math.round(amount);
+}
+
+export function formatVnd(amount?: number | null): string {
+  return `${normalizeVndAmount(amount).toLocaleString("vi-VN")}đ`;
+}
+
+export function normalizeHanoiLocation(loc?: string | null): string {
+  if (!loc) return "Bách Khoa, Hai Bà Trưng, Hà Nội";
+  return loc
+    .replace(/ĐH Bách Khoa TP\.HCM/gi, "ĐH Bách Khoa Hà Nội (HUST)")
+    .replace(/ĐH Khoa Học Tự Nhiên/gi, "ĐH Công Nghệ - ĐHQG Hà Nội (UET)")
+    .replace(/ĐH Sư Phạm Kỹ Thuật/gi, "ĐH Xây Dựng Hà Nội (HUCE)")
+    .replace(/ĐH Quốc Tế \(IU - ĐHQG\)/gi, "ĐH Ngoại Thương (FTU Hà Nội)")
+    .replace(/ĐH Kinh Tế TP\.HCM \(UEH\)/gi, "ĐH Kinh Tế Quốc Dân (NEU)")
+    .replace(/ĐH Kiến Trúc TP\.HCM/gi, "ĐH Kiến Trúc Hà Nội (HAU)")
+    .replace(/ĐH Quốc Gia TP\.HCM/gi, "ĐH Quốc Gia Hà Nội (VNU)")
+    .replace(/Khu ĐHQG, TP\. Thủ Đức/gi, "Bách Khoa, Hai Bà Trưng, Hà Nội")
+    .replace(/TP\. Thủ Đức, TP\.HCM/gi, "Xuân Thủy, Cầu Giấy, Hà Nội")
+    .replace(/Thảo Điền, TP\. Thủ Đức/gi, "Chùa Láng, Đống Đa, Hà Nội")
+    .replace(/Quận 2, TP\. Thủ Đức/gi, "Mỹ Đình, Nam Từ Liêm, Hà Nội")
+    .replace(/Quận 10, TP\.HCM/gi, "Tạ Quang Bửu, Hai Bà Trưng, Hà Nội")
+    .replace(/Bình Thạnh, TP\.HCM/gi, "Giải Phóng, Hai Bà Trưng, Hà Nội")
+    .replace(/Quận 7, TP\.HCM/gi, "Nguyễn Trãi, Thanh Xuân, Hà Nội")
+    .replace(/Quận 1, TP\.HCM/gi, "Trần Đại Nghĩa, Hai Bà Trưng, Hà Nội")
+    .replace(/Quận 3, TP\.HCM/gi, "Xuân Thủy, Cầu Giấy, Hà Nội")
+    .replace(/Quận 5, TP\.HCM/gi, "Dịch Vọng Hậu, Cầu Giấy, Hà Nội")
+    .replace(/Khu Đô Thị Nam Sài Gòn/gi, "ĐH Kiến Trúc, Thanh Xuân, Hà Nội")
+    .replace(/Ga Metro Trung Tâm/gi, "Cầu Giấy, Hà Nội")
+    .replace(/TP\.HCM/gi, "Hà Nội")
+    .replace(/TP\. Thủ Đức/gi, "Cầu Giấy, Hà Nội");
+}
+
 export type SystemUser = {
   id: number;
   fullName: string;
@@ -64,10 +110,11 @@ export type SystemUser = {
   reviews: number;
   memberSince: string;
   responseTime: string;
+  bio?: string;
 };
 
 /**
- * Danh sách 7 tài khoản thật thống nhất trên toàn hệ thống (đồng bộ 1-1 với bảng `users` trong MySQL).
+ * Danh sách 7 tài khoản thật thống nhất trên toàn hệ thống tại Hà Nội (đồng bộ 1-1 với bảng `users` trong MySQL).
  */
 export const SYSTEM_USERS: SystemUser[] = [
   {
@@ -76,8 +123,8 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Elena",
     email: "elena.rostova@unilend.edu",
     phone: "0901234567",
-    university: "ĐH Bách Khoa TP.HCM",
-    department: "Khoa Kỹ thuật Điện - Điện tử",
+    university: "ĐH Bách Khoa Hà Nội (HUST)",
+    department: "Trường Điện - Điện tử",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuColqmD0BU0zcxh9H-0BTGrCWP0dwHhhzEy2bDmKlYnoqE4RMeX89Y6mj7f457ncuFPSSv8vgZKvZTuGIyjwDcY0wqWQVnAG7m4pk3h2oK6Vl0s9eSSfPLHeytYpLE_NnNWm_Dz_OJefyOjEV1e1YnDLGIMWMd5yvdcNzDgqzNebbuOOg-EHVN5QNwgym_6suYvPCPh-r6YEhdiTOM8omafSe3V4pS1sSQnPy0YhjVuXMZ09IgHbdfn-w",
     rating: 4.95,
@@ -91,7 +138,7 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Alex",
     email: "alex.morgan@unilend.edu",
     phone: "0902345678",
-    university: "ĐH Khoa Học Tự Nhiên",
+    university: "ĐH Công Nghệ - ĐHQG Hà Nội (UET)",
     department: "Khoa Công nghệ Thông tin",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuD5fP1JIrMlUiIkk3Iqk2lHsXZ6ErjEMC42bRCzU2bVysxnDWtM66et8v08R-iir5htXEzbkQb2KTkCLyU-SIi6ssn8B5C4yLqdqCnRUIZCRRamoibNji-i9gd1ATzGsYWYWUa3ynPWsidws6kb7rqbCQjg4Xn2uctM02V5W9Rq1HDRpHOvhh3CYmel5FLjHqseggP2fHiHhuvFOD0GA1jFfXuwcEKRFuyGtzmyfRLkx_VdAzR4OjgeIA",
@@ -106,8 +153,8 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Quân",
     email: "minh.quan@unilend.edu",
     phone: "0903456789",
-    university: "ĐH Sư Phạm Kỹ Thuật",
-    department: "Khoa Cơ khí Chế tạo máy",
+    university: "ĐH Xây Dựng Hà Nội (HUCE)",
+    department: "Khoa Cơ khí & Tự động hóa",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuDWkm30Qf3a7nwP6OVXx64XS4TZojn85KCtnA2mAParaJswajsEF979q0KBiDcski1mnM_jX2RnJttgA6MYTwC6fpEY5c0VrwoSZqbSGuHWILzAzVmsHqNDyjJ9OjbaG5k1fQuiDuVEDjEOi5ZOOHtzHtX94u2JhDklFcHH4BRztTHKOaPuHHQW4xJwurgNiMfWWzUw3ZGlclCWEjchuGXNnAfMhQinIIKTpDOe9S4kNUDhvGVf1qWsF-c0t8qF3CDUzoQZJ5qgfcqP",
     rating: 4.88,
@@ -121,7 +168,7 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Lan Anh",
     email: "lan.anh@unilend.edu",
     phone: "0904567890",
-    university: "ĐH Quốc Tế (IU - ĐHQG)",
+    university: "ĐH Ngoại Thương (FTU Hà Nội)",
     department: "Khoa Quản trị Kinh doanh",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuBMAl2gePDDvvlMmtpKHAzGRzSl448tz1U7MUfAsUnmQUhgMA8afTY27lTh6fy3m7vc5-hbPKx5qznaNdQYsw4C2MDjagAkT8vG9WhOk0e66FQM2tlWV8bQ3VbLf1uzTy3CqD-bKUKXbwd1t4EQVKootGn93iPYXl3G1Ac9nGSfMuTEu8_iDfYbS2qzTbkUBY46I7RENXh-HSapWq0W0uNzQSByuRvc5pAJMKcpCjWK6mKA12Yi9ICm7FL36UJY0dZJfMXJh2LaVjLD",
@@ -136,8 +183,8 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Nam",
     email: "hoang.nam@unilend.edu",
     phone: "0905678901",
-    university: "ĐH Kinh Tế TP.HCM (UEH)",
-    department: "Khoa Truyền thông Số & Thiết kế",
+    university: "ĐH Kinh Tế Quốc Dân (NEU)",
+    department: "Viện Công nghệ Thông tin & Kinh tế số",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuDSiaPwmk4CfVgO-JlBVEyKTPNMreh4g1lM9pqJrjoDgl331_fduxt_lVnZkhnI0NYmNtL9MaWh8B5JVBNaO1ibLKIsrKyrnhC27r5o6TbzKwc6zv3Qi_XDjW9UDYnh6Pg22x0KjqeL8NvOFayER7C3NyroVM9EsKuH_W31re0zHCU0qbybBsJRHt6-MFAyl47zoMv-ENzTQYMJ3G0Y3eFfajDdvHCScGA0pL5eYGKl_8FmvfGbEun_CKr0b01EzJU9UcJJtllzurQO",
     rating: 4.9,
@@ -151,8 +198,8 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Kiệt",
     email: "tuan.kiet@unilend.edu",
     phone: "0906789012",
-    university: "ĐH Khoa Học Tự Nhiên",
-    department: "Khoa Vật lý & Kỹ thuật Điện tử",
+    university: "ĐH Quốc Gia Hà Nội (VNU)",
+    department: "Khoa Điện tử Viễn thông",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuD-Wgqs_9Zq6eAIoBwS2cQJ2MFyBi6IBlf8BS5NyPowSgNHROseCS_55ZiVf1g8JdQ801cWDAOEIw-TrjWPBbfclzhH4TdSnBUkN1tRvthbSrYlzuYr8FnrffXyrJS286oOKOJght9tKKi9d8es6E1QEEGrizXBmfpqdgsSYjJsrKP8tBKys2NsMX22eKvYBV5bv3mU9lCFAMqyIl9Va-p18CBOIM_DOu1HLxees3_0c3Q-7k6QDVY9GV1D2cgn9x7jvnMsjMjYk_jt",
     rating: 4.95,
@@ -166,8 +213,8 @@ export const SYSTEM_USERS: SystemUser[] = [
     shortName: "Minh Anh",
     email: "minh.anh@unilend.edu",
     phone: "0907890123",
-    university: "ĐH Kiến Trúc TP.HCM",
-    department: "Khoa Mỹ thuật Công nghiệp",
+    university: "ĐH Kiến Trúc Hà Nội (HAU)",
+    department: "Khoa Thiết kế Mỹ thuật & Đa phương tiện",
     avatar:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuBo2S_mFUP4oBOHHF4kSpGeQ_70K4SR0v_rJpu-CKyOQ3ri4oIchfn_dNkttnEkt6EZAjFGoyKwaXE1RusHcYPVjdaKlBDRXHqPI5Fvi9OtLBOacbMp3AQw-FXFmBWgrWSCgQD22gFKh2H77hwMCHRZupzb4FUBDUbqNbT6mMEmsgaQ05IhZbGYlqIiph4IgJeukoH1hKMTqSbPpJdMverW7uO_umUSaZRJMJeyo1s_9_x_YJ2cx0JV8kpXL28-2D-MJTP6Z0rjSRZC",
     rating: 4.96,
@@ -209,6 +256,129 @@ export function getSystemUser(identifier?: {
   return SYSTEM_USERS[0];
 }
 
+export const DEFAULT_USER_BIOS: Record<number, string> = {
+  1: "Sinh viên năm cuối Trường Điện - Điện tử ĐH Bách Khoa Hà Nội (HUST), đam mê nhiếp ảnh và quay phim tài liệu. Toàn bộ máy ảnh G-Master, MacBook M3 Max và Flycam đều được bảo dưỡng định kỳ và vệ sinh cảm biến trước mỗi lần bàn giao tại Smart Locker khu Bách Khoa - Hai Bà Trưng.",
+  2: "Sinh viên Khoa Công nghệ Thông tin ĐH Công Nghệ - ĐHQG Hà Nội (UET). Yêu thích công nghệ, du lịch trải nghiệm và chia sẻ trang thiết bị học tập bền vững trong cộng đồng sinh viên khu vực Cầu Giấy, Hà Nội.",
+  3: "Trưởng nhóm Chế tạo Robot & MakerSpace tại ĐH Xây Dựng Hà Nội (HUCE). Chuyên cung cấp dụng cụ kỹ thuật DeWalt chính hãng và trạm nguồn dự phòng EcoFlow cho các đồ án cơ điện tử, kiến trúc và dã ngoại quanh Hà Nội.",
+  4: "Sinh viên Quản trị Kinh doanh ĐH Ngoại Thương (FTU Hà Nội). Thường xuyên tổ chức workshop, sự kiện CLB tại Chùa Láng và chia sẻ các thiết bị gia dụng cao cấp Dyson, Breville luôn được khử khuẩn sạch sẽ.",
+  5: "Sinh viên Viện CNTT & Kinh tế số tại ĐH Kinh Tế Quốc Dân (NEU). Chuyên mảng trình chiếu sự kiện nghệ thuật, ánh sáng studio và thiết lập góc làm việc công thái học cho mùa chạy đồ án tốt nghiệp tại Hà Nội.",
+  6: "Thành viên CLB Âm nhạc Acoustic & Chạy bộ Địa hình tại ĐH Quốc Gia Hà Nội (VNU). Chia sẻ loa biểu diễn Bose S1 Pro+ và thiết bị GPS Garmin phục vụ sự kiện sinh viên và giải chạy trail.",
+  7: "Sinh viên Khoa Thiết kế Mỹ thuật ĐH Kiến Trúc Hà Nội (HAU). Chuyên vẽ minh họa kỹ thuật số và thiết kế 3D, sẵn sàng chia sẻ iPad Pro M4 và bảng vẽ Wacom One cho các bạn sinh viên khu vực Thanh Xuân - Hà Đông.",
+};
+
+export type UserProfileOverride = Partial<
+  Pick<
+    SystemUser,
+    "fullName" | "shortName" | "email" | "phone" | "university" | "department" | "avatar" | "bio"
+  >
+>;
+
+export const USER_PROFILE_OVERRIDES_KEY = "unilend_user_profile_overrides_v1";
+
+export function getUserProfileOverrides(): Record<number, UserProfileOverride> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(USER_PROFILE_OVERRIDES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveUserProfileOverride(userId: number, override: UserProfileOverride): void {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    const current = getUserProfileOverrides();
+    const merged: UserProfileOverride = {
+      ...(current[userId] ?? {}),
+      ...override,
+    };
+    current[userId] = merged;
+    window.localStorage.setItem(USER_PROFILE_OVERRIDES_KEY, JSON.stringify(current));
+
+    // Đồng bộ tên, ảnh đại diện và trường đại học vào danh sách tin đăng & đơn thuê local
+    const rawListings = window.localStorage.getItem("unilend_custom_listings_v1");
+    if (rawListings) {
+      const listings = JSON.parse(rawListings);
+      if (Array.isArray(listings)) {
+        const updatedListings = listings.map((item: RentalListingItem) => {
+          if (item.ownerId === userId) {
+            return {
+              ...item,
+              ownerName: merged.fullName || item.ownerName,
+              ownerAvatar: merged.avatar || item.ownerAvatar,
+              ownerUniversity: merged.university || item.ownerUniversity,
+            };
+          }
+          return item;
+        });
+        window.localStorage.setItem("unilend_custom_listings_v1", JSON.stringify(updatedListings));
+      }
+    }
+
+    const rawLoans = window.localStorage.getItem("unilend_custom_loan_requests_v1");
+    if (rawLoans) {
+      const loans = JSON.parse(rawLoans);
+      if (Array.isArray(loans)) {
+        const updatedLoans = loans.map((loan: CustomLoanRecord) => {
+          let next = { ...loan };
+          if (loan.ownerId === userId) {
+            next = {
+              ...next,
+              ownerName: merged.fullName || next.ownerName,
+              ownerAvatar: merged.avatar || next.ownerAvatar,
+              ownerUniversity: merged.university || next.ownerUniversity,
+            };
+          }
+          if (loan.borrowerId === userId) {
+            next = {
+              ...next,
+              borrowerName: merged.fullName || next.borrowerName,
+              borrowerAvatar: merged.avatar || next.borrowerAvatar,
+              borrowerUniversity: merged.university || next.borrowerUniversity,
+            };
+          }
+          return next;
+        });
+        window.localStorage.setItem("unilend_custom_loan_requests_v1", JSON.stringify(updatedLoans));
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getSystemUserWithOverrides(identifier?: {
+  id?: number | null;
+  fullName?: string | null;
+  email?: string | null;
+}): SystemUser {
+  const base = getSystemUser(identifier);
+  const overrides = getUserProfileOverrides();
+  const userOverride = overrides[base.id];
+  return {
+    ...base,
+    bio: normalizeHanoiLocation(
+      userOverride?.bio ?? base.bio ?? DEFAULT_USER_BIOS[base.id] ?? DEFAULT_USER_BIOS[1]
+    ),
+    ...(userOverride
+      ? {
+          fullName: userOverride.fullName || base.fullName,
+          shortName:
+            userOverride.shortName ||
+            (userOverride.fullName ? userOverride.fullName.trim().split(/\s+/)[0] : base.shortName),
+          email: userOverride.email || base.email,
+          phone: userOverride.phone || base.phone,
+          university: normalizeHanoiLocation(userOverride.university || base.university),
+          department: userOverride.department || base.department,
+          avatar: userOverride.avatar || base.avatar,
+        }
+      : {}),
+  };
+}
+
 export function getInitials(name?: string | null): string {
   if (!name) return "UL";
   const parts = name.trim().split(/\s+/);
@@ -231,6 +401,8 @@ export type RentalListingItem = {
   location: string;
   distance?: string;
   pickupArea?: string;
+  handoverMethod?: HandoverMethod;
+  handoverInstructions?: string;
   pricePerDay: number;
   weeklyPrice?: number;
   securityDeposit?: number;
@@ -320,13 +492,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.8/10)",
     rating: 4.9,
     reviews: 38,
-    location: "Khu ĐHQG, TP. Thủ Đức",
+    location: "Bách Khoa, Hai Bà Trưng, Hà Nội",
     distance: "1.2 km",
-    pickupArea: "Smart Locker #B14 - Nhà Văn Hóa Sinh Viên",
-    pricePerDay: 45,
-    weeklyPrice: 270,
-    securityDeposit: 150,
-    insuredUpTo: 3000,
+    pickupArea: "Smart Locker #A04 - Cổng Parabol ĐH Bách Khoa Hà Nội",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận máy tự động 24/7 tại Tủ Smart Locker #A04 (Cổng Parabol Giải Phóng) hoặc hẹn gặp trực tiếp tại Thư viện Tạ Quang Bửu.",
+    pricePerDay: 180000,
+    weeklyPrice: 950000,
+    securityDeposit: 1500000,
+    insuredUpTo: 35000000,
     status: "AVAILABLE",
     ownerId: ELENA.id,
     ownerName: ELENA.fullName,
@@ -341,7 +515,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     alt: "Bộ máy ảnh Sony Alpha A7 IV kèm ống kính 24-70mm f/2.8 GM chuyên nghiệp.",
     gallery: SONY_A7_IV_GALLERY,
     summary:
-      "Máy ảnh Full-Frame 33MP đa dụng hàng đầu cho đồ án nhiếp ảnh, quay MV sinh viên và sự kiện CLB với chuẩn quay 4K 60p 10-bit 4:2:2. Đi kèm vali chống sốc Pelican, 2 pin zin NP-FZ100, sạc nhanh đôi và thẻ nhớ SD 128GB V90 tốc độ cao.",
+      "Máy ảnh Full-Frame 33MP đa dụng hàng đầu cho đồ án nhiếp ảnh, quay MV sinh viên và sự kiện CLB tại Hà Nội với chuẩn quay 4K 60p 10-bit 4:2:2. Đi kèm vali chống sốc Pelican, 2 pin zin NP-FZ100, sạc nhanh đôi và thẻ nhớ SD 128GB V90 tốc độ cao.",
     includedInKit: [
       "Thân máy Sony Alpha A7 IV (Firmware v3.01)",
       "Ống kính Sony FE 24-70mm f/2.8 GM",
@@ -373,13 +547,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.9/10)",
     rating: 5.0,
     reviews: 42,
-    location: "Quận 10, TP.HCM",
-    distance: "2.1 km",
-    pickupArea: "Smart Locker #A04 - Khu Công Nghệ Bách Khoa",
-    pricePerDay: 68,
-    weeklyPrice: 405,
-    securityDeposit: 250,
-    insuredUpTo: 4000,
+    location: "Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
+    distance: "1.5 km",
+    pickupArea: "Smart Locker #A02 - Thư viện Tạ Quang Bửu (ĐHBK Hà Nội)",
+    handoverMethod: "meetup",
+    handoverInstructions: "Ưu tiên gặp mặt trực tiếp tại sảnh Thư viện Tạ Quang Bửu (ĐH Bách Khoa Hà Nội) để kiểm tra máy và bàn giao sạc 140W, hoặc nhận qua Smart Locker #A02.",
+    pricePerDay: 200000,
+    weeklyPrice: 1100000,
+    securityDeposit: 2000000,
+    insuredUpTo: 45000000,
     status: "AVAILABLE",
     ownerId: ELENA.id,
     ownerName: ELENA.fullName,
@@ -438,13 +614,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Tốt (Tình trạng 9.2/10)",
     rating: 4.8,
     reviews: 27,
-    location: "Bình Thạnh, TP.HCM",
-    distance: "3.0 km",
-    pickupArea: "Xưởng Kỹ Thuật MakerSpace - Khu B",
-    pricePerDay: 24,
-    weeklyPrice: 140,
-    securityDeposit: 80,
-    insuredUpTo: 800,
+    location: "Giải Phóng, Hai Bà Trưng, Hà Nội",
+    distance: "1.8 km",
+    pickupArea: "Xưởng Kỹ Thuật MakerSpace - ĐH Xây Dựng Hà Nội",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Tủ Smart Locker #C02 cạnh cổng đường Giải Phóng (ĐH Xây Dựng Hà Nội) hoặc hẹn gặp trực tiếp tại xưởng thực hành.",
+    pricePerDay: 50000,
+    weeklyPrice: 250000,
+    securityDeposit: 300000,
+    insuredUpTo: 3500000,
     status: "AVAILABLE",
     ownerId: MINH_QUAN.id,
     ownerName: MINH_QUAN.fullName,
@@ -468,7 +646,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Bộ đôi máy khoan động lực và máy bắt vít xung lực không chổi than DeWalt 20V MAX XR, kèm 2 viên pin 5.0Ah dung lượng lớn và bộ 45 mũi khoan/vít Titanium. Phù hợp thi công mô hình kiến trúc, lắp ráp phòng trọ và chế tạo robot.",
+      "Bộ đôi máy khoan động lực và máy bắt vít xung lực không chổi than DeWalt 20V MAX XR, kèm 2 viên pin 5.0Ah dung lượng lớn và bộ 45 mũi khoan/vít Titanium. Phù hợp thi công mô hình kiến trúc, lắp ráp phòng trọ sinh viên Hà Nội và chế tạo robot.",
     includedInKit: [
       "Máy khoan động lực không chổi than DeWalt DCD791",
       "Máy vặn vít xung lực DeWalt DCF887 20V MAX XR",
@@ -499,13 +677,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.8/10)",
     rating: 4.9,
     reviews: 51,
-    location: "Quận 7, TP.HCM",
-    distance: "1.9 km",
-    pickupArea: "Smart Locker #C08 - Khu Đô Thị Nam Sài Gòn",
-    pricePerDay: 52,
-    weeklyPrice: 310,
-    securityDeposit: 180,
-    insuredUpTo: 2200,
+    location: "Bách Khoa, Hai Bà Trưng, Hà Nội",
+    distance: "1.4 km",
+    pickupArea: "Smart Locker #A04 - Cổng Parabol ĐH Bách Khoa Hà Nội",
+    handoverMethod: "locker",
+    handoverInstructions: "Bàn giao qua Smart Locker #A04 ĐH Bách Khoa Hà Nội hoặc gặp trực tiếp hướng dẫn bay an toàn tại sân vận động Bách Khoa.",
+    pricePerDay: 150000,
+    weeklyPrice: 800000,
+    securityDeposit: 1500000,
+    insuredUpTo: 28000000,
     status: "AVAILABLE",
     ownerId: ELENA.id,
     ownerName: ELENA.fullName,
@@ -561,13 +741,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.7/10)",
     rating: 4.9,
     reviews: 19,
-    location: "Quận 1, TP.HCM",
+    location: "Trần Đại Nghĩa, Hai Bà Trưng, Hà Nội",
     distance: "1.5 km",
-    pickupArea: "Smart Locker #D02 - Thư Viện Trung Tâm",
-    pricePerDay: 35,
-    weeklyPrice: 210,
-    securityDeposit: 120,
-    insuredUpTo: 1800,
+    pickupArea: "Smart Locker #E05 - Giảng đường A2 ĐH Kinh Tế Quốc Dân",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Smart Locker #E05 (ĐH Kinh Tế Quốc Dân - Phố Trần Đại Nghĩa) hoặc hỗ trợ giao tận nơi nội thành Hà Nội.",
+    pricePerDay: 95000,
+    weeklyPrice: 500000,
+    securityDeposit: 800000,
+    insuredUpTo: 18000000,
     status: "AVAILABLE",
     ownerId: HOANG_NAM.id,
     ownerName: HOANG_NAM.fullName,
@@ -591,7 +773,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Máy chiếu độ phân giải thực 4K UHD độ sáng cao 1500 ISO Lumens, tích hợp loa kép Harman Kardon 16W và tính năng tự động căn chỉnh vuông hình thông minh. Tuyệt vời cho buổi thuyết trình đồ án, triển lãm nghệ thuật và chiếu phim CLB.",
+      "Máy chiếu độ phân giải thực 4K UHD độ sáng cao 1500 ISO Lumens, tích hợp loa kép Harman Kardon 16W và tính năng tự động căn chỉnh vuông hình thông minh. Tuyệt vời cho buổi thuyết trình đồ án, triển lãm nghệ thuật và chiếu phim CLB tại Hà Nội.",
     includedInKit: [
       "Máy chiếu thông minh XGIMI Horizon Pro 4K",
       "Điều khiển giọng nói Bluetooth vỏ nhôm",
@@ -622,13 +804,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.6/10)",
     rating: 4.7,
     reviews: 33,
-    location: "Thảo Điền, TP. Thủ Đức",
-    distance: "2.8 km",
-    pickupArea: "Smart Locker #E05 - Khu Căn Hộ Sinh Viên",
-    pricePerDay: 22,
-    weeklyPrice: 132,
-    securityDeposit: 90,
-    insuredUpTo: 900,
+    location: "Chùa Láng, Đống Đa, Hà Nội",
+    distance: "2.0 km",
+    pickupArea: "Smart Locker #D08 - Sảnh Nhà A ĐH Ngoại Thương (FTU)",
+    handoverMethod: "delivery",
+    handoverInstructions: "Có sẵn tại Smart Locker #D08 Chùa Láng (ĐH Ngoại Thương) hoặc giao tận phòng trọ/ký túc xá khu Đống Đa - Cầu Giấy.",
+    pricePerDay: 60000,
+    weeklyPrice: 320000,
+    securityDeposit: 500000,
+    insuredUpTo: 10000000,
     status: "AVAILABLE",
     ownerId: LAN_ANH.id,
     ownerName: LAN_ANH.fullName,
@@ -652,7 +836,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Máy hút bụi không dây lực hút siêu mạnh 240AW với đầu hút chiếu tia sáng xanh Fluffy Optic phát hiện bụi mịn vô hình và cảm biến tự điều chỉnh công suất. Rất tiện lợi khi tổng vệ sinh phòng trọ, căn hộ trước khi chuyển nhà hoặc trả phòng.",
+      "Máy hút bụi không dây lực hút siêu mạnh 240AW với đầu hút chiếu tia sáng xanh Fluffy Optic phát hiện bụi mịn vô hình và cảm biến tự điều chỉnh công suất. Rất tiện lợi khi tổng vệ sinh phòng trọ, chung cư mini tại Hà Nội trước khi chuyển nhà hoặc trả phòng.",
     includedInKit: [
       "Thân máy Dyson V15 Detect + Lõi lọc HEPA đã khử khuẩn",
       "Đầu hút chiếu sáng Fluffy Optic (Sàn cứng)",
@@ -683,13 +867,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Tốt (Tình trạng 9.4/10)",
     rating: 4.9,
     reviews: 44,
-    location: "Quận 3, TP.HCM",
+    location: "Xuân Thủy, Cầu Giấy, Hà Nội",
     distance: "2.1 km",
-    pickupArea: "Smart Locker #A12 - Ga Metro Trung Tâm",
-    pricePerDay: 28,
-    weeklyPrice: 165,
-    securityDeposit: 150,
-    insuredUpTo: 1600,
+    pickupArea: "Smart Locker #B12 - Khuôn viên ĐHQG Hà Nội, Cầu Giấy",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Smart Locker #B12 cổng chính ĐHQG Hà Nội (144 Xuân Thủy, Cầu Giấy) hoặc gặp trực tiếp tại tòa E3 ĐH Công Nghệ.",
+    pricePerDay: 80000,
+    weeklyPrice: 420000,
+    securityDeposit: 800000,
+    insuredUpTo: 15000000,
     status: "AVAILABLE",
     ownerId: ALEX.id,
     ownerName: ALEX.fullName,
@@ -746,13 +932,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.9/10)",
     rating: 5.0,
     reviews: 29,
-    location: "Quận 5, TP.HCM",
-    distance: "2.5 km",
-    pickupArea: "Smart Locker #F01 - Sảnh Hội Trường Sinh Viên",
-    pricePerDay: 38,
-    weeklyPrice: 225,
-    securityDeposit: 130,
-    insuredUpTo: 1200,
+    location: "Dịch Vọng Hậu, Cầu Giấy, Hà Nội",
+    distance: "1.9 km",
+    pickupArea: "Smart Locker #B05 - Hội Trường Sinh Viên ĐHQG Hà Nội",
+    handoverMethod: "meetup",
+    handoverInstructions: "Hẹn gặp trực tiếp kiểm tra âm thanh và micro tại Sảnh Hội trường Nguyễn Văn Đạo (ĐHQG Hà Nội, Cầu Giấy) hoặc ship tận nơi.",
+    pricePerDay: 120000,
+    weeklyPrice: 650000,
+    securityDeposit: 1000000,
+    insuredUpTo: 12000000,
     status: "AVAILABLE",
     ownerId: TUAN_KIET.id,
     ownerName: TUAN_KIET.fullName,
@@ -776,7 +964,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Hệ thống âm thanh biểu diễn di động dùng pin tích hợp bàn mixer kỹ thuật số 3 kênh, màn hình OLED, phát nhạc Bluetooth 5.0 và bộ thu micro/nhạc cụ không dây. Lựa chọn số 1 cho đêm nhạc Acoustic CLB, hội thảo và teambuilding.",
+      "Hệ thống âm thanh biểu diễn di động dùng pin tích hợp bàn mixer kỹ thuật số 3 kênh, màn hình OLED, phát nhạc Bluetooth 5.0 và bộ thu micro/nhạc cụ không dây. Lựa chọn số 1 cho đêm nhạc Acoustic CLB, hội thảo và du ca tại Hà Nội.",
     includedInKit: [
       "Loa Bose S1 Pro+ Wireless PA System",
       "Micro hát chuyên nghiệp Shure SM58 + Cáp XLR",
@@ -806,13 +994,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.8/10)",
     rating: 4.9,
     reviews: 31,
-    location: "Khu ĐHQG, TP. Thủ Đức",
+    location: "Bách Khoa, Hai Bà Trưng, Hà Nội",
     distance: "1.4 km",
-    pickupArea: "Smart Locker #B14 - Nhà Văn Hóa Sinh Viên",
-    pricePerDay: 32,
-    weeklyPrice: 190,
-    securityDeposit: 120,
-    insuredUpTo: 1500,
+    pickupArea: "Smart Locker #A04 - Cổng Parabol ĐH Bách Khoa Hà Nội",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Smart Locker #A04 ĐH Bách Khoa Hà Nội hoặc gặp mặt cân gimbal trực tiếp tại khuôn viên trường.",
+    pricePerDay: 90000,
+    weeklyPrice: 480000,
+    securityDeposit: 800000,
+    insuredUpTo: 15000000,
     status: "AVAILABLE",
     ownerId: ELENA.id,
     ownerName: ELENA.fullName,
@@ -867,13 +1057,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.9/10)",
     rating: 5.0,
     reviews: 24,
-    location: "Quận 1, TP.HCM",
-    distance: "1.8 km",
-    pickupArea: "Smart Locker #D02 - Thư Viện Trung Tâm",
-    pricePerDay: 42,
-    weeklyPrice: 250,
-    securityDeposit: 160,
-    insuredUpTo: 2800,
+    location: "Tạ Quang Bửu, Hai Bà Trưng, Hà Nội",
+    distance: "1.6 km",
+    pickupArea: "Smart Locker #A02 - Thư viện Tạ Quang Bửu (ĐHBK Hà Nội)",
+    handoverMethod: "meetup",
+    handoverInstructions: "Gặp mặt trực tiếp kiểm tra thấu kính tại Thư viện Tạ Quang Bửu hoặc nhận tại Smart Locker #A02 Bách Khoa.",
+    pricePerDay: 130000,
+    weeklyPrice: 700000,
+    securityDeposit: 1200000,
+    insuredUpTo: 28000000,
     status: "AVAILABLE",
     ownerId: ELENA.id,
     ownerName: ELENA.fullName,
@@ -897,7 +1089,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Ống kính tele zoom G Master thế hệ thứ 2 nhẹ nhất thế giới (chỉ 1,045g), lấy nét siêu tốc với 4 motor XD Linear và độ nét tuyệt đối trên toàn dải tiêu cự. Lý tưởng để chụp ảnh kỷ yếu, thể thao sân vận động và sự kiện sân khấu.",
+      "Ống kính tele zoom G Master thế hệ thứ 2 nhẹ nhất thế giới (chỉ 1,045g), lấy nét siêu tốc với 4 motor XD Linear và độ nét tuyệt đối trên toàn dải tiêu cự. Lý tưởng để chụp ảnh kỷ yếu Hoàng Thành Thăng Long, Văn Miếu và sự kiện sân khấu sinh viên.",
     includedInKit: [
       "Ống kính Sony FE 70-200mm f/2.8 GM OSS II",
       "Loa che nắng (Lens Hood) ALC-SH167 có cửa sổ chỉnh filter",
@@ -927,13 +1119,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.9/10)",
     rating: 5.0,
     reviews: 36,
-    location: "Quận 7, TP.HCM",
+    location: "Nguyễn Trãi, Thanh Xuân, Hà Nội",
     distance: "2.0 km",
-    pickupArea: "Smart Locker #C08 - Khu Đô Thị Nam Sài Gòn",
-    pricePerDay: 36,
-    weeklyPrice: 215,
-    securityDeposit: 140,
-    insuredUpTo: 1900,
+    pickupArea: "Smart Locker #F09 - Xưởng Đồ Họa ĐH Kiến Trúc Hà Nội",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Smart Locker #F09 khuôn viên ĐH Kiến Trúc Hà Nội (Km10 Nguyễn Trãi, Thanh Xuân) hoặc gặp trực tiếp tại sảnh nhà I.",
+    pricePerDay: 110000,
+    weeklyPrice: 580000,
+    securityDeposit: 1000000,
+    insuredUpTo: 22000000,
     status: "AVAILABLE",
     ownerId: MINH_ANH.id,
     ownerName: MINH_ANH.fullName,
@@ -988,13 +1182,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Tốt (Tình trạng 9.5/10)",
     rating: 4.8,
     reviews: 22,
-    location: "TP. Thủ Đức, TP.HCM",
-    distance: "2.6 km",
-    pickupArea: "Smart Locker #B14 - Nhà Văn Hóa Sinh Viên",
-    pricePerDay: 29,
-    weeklyPrice: 170,
-    securityDeposit: 110,
-    insuredUpTo: 1100,
+    location: "Giải Phóng, Hai Bà Trưng, Hà Nội",
+    distance: "2.2 km",
+    pickupArea: "Smart Locker #C02 - Khu Thực Hành ĐH Xây Dựng Hà Nội",
+    handoverMethod: "delivery",
+    handoverInstructions: "Nhận tại Smart Locker #C02 ĐH Xây Dựng Hà Nội hoặc hỗ trợ ship tận nơi khu vực nội thành Hà Nội.",
+    pricePerDay: 85000,
+    weeklyPrice: 450000,
+    securityDeposit: 800000,
+    insuredUpTo: 12000000,
     status: "AVAILABLE",
     ownerId: MINH_QUAN.id,
     ownerName: MINH_QUAN.fullName,
@@ -1014,11 +1210,11 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
       {
         src: "https://lh3.googleusercontent.com/aida-public/AB6AXuDYtWyYPAOm9sAbfT4DIOcC5FgB3edzZTKlnvUvJg5xNbQTk2UMqZ1crN3GsnPy0uqMrhf3BKzz6wgr7WV98qK-KqruO1mcb-1-MKv5BaKIILBkVt2QttqzrQ1wZDafuBIKywItVOPY_MZ5fWzMxb18mo-UhibO24690oHTV58m7uzHsQo9-sRXZdGB2xr8EKUWll4RtfeDYizbqw_BWLaqjegRfIXVlv13nR9ujObTIo_ThBAE4AeRQw",
-        alt: "Sử dụng thực tế trong chuyến dã ngoại và quay ngoại cảnh của sinh viên.",
+        alt: "Sử dụng thực tế trong chuyến dã ngoại Ba Vì, Sóc Sơn và quay ngoại cảnh của sinh viên Hà Nội.",
       },
     ],
     summary:
-      "Trạm điện di động pin LiFePO4 dung lượng 1,024Wh, công suất đầu ra AC 1,800W (X-Boost 2,400W). Cấp nguồn liên tục cho đèn quay phim studio ngoài trời, sạc laptop, flycam hoặc đi cắm trại dã ngoại cuối tuần.",
+      "Trạm điện di động pin LiFePO4 dung lượng 1,024Wh, công suất đầu ra AC 1,800W (X-Boost 2,400W). Cấp nguồn liên tục cho đèn quay phim studio ngoài trời, sạc laptop, flycam hoặc đi cắm trại Ba Vì, Sóc Sơn, Hàm Lợn cuối tuần.",
     includedInKit: [
       "Trạm điện EcoFlow DELTA 2 (1,024Wh LiFePO4)",
       "Dây sạc AC siêu nhanh X-Stream (Sạc 0-80% trong 50 phút)",
@@ -1048,13 +1244,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.6/10)",
     rating: 4.9,
     reviews: 18,
-    location: "Quận 3, TP.HCM",
+    location: "Chùa Láng, Đống Đa, Hà Nội",
     distance: "1.7 km",
-    pickupArea: "Smart Locker #A12 - Ga Metro Trung Tâm",
-    pricePerDay: 26,
-    weeklyPrice: 155,
-    securityDeposit: 100,
-    insuredUpTo: 950,
+    pickupArea: "Smart Locker #D08 - Sảnh Nhà A ĐH Ngoại Thương (FTU)",
+    handoverMethod: "meetup",
+    handoverInstructions: "Gặp mặt trực tiếp tại sảnh ĐH Ngoại Thương (91 Chùa Láng, Đống Đa) hoặc hỗ trợ giao tận nơi bằng xe có đệm chống sốc.",
+    pricePerDay: 65000,
+    weeklyPrice: 350000,
+    securityDeposit: 600000,
+    insuredUpTo: 10000000,
     status: "AVAILABLE",
     ownerId: LAN_ANH.id,
     ownerName: LAN_ANH.fullName,
@@ -1078,7 +1276,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Máy pha cà phê Espresso tích hợp cối xay hạt hình nón bằng thép không gỉ, kiểm soát nhiệt độ điện tử PID và vòi đánh sữa tạo bọt mịn chuẩn Latte Art. Rất được ưa chuộng cho gian hàng gây quỹ CLB, workshop và tiệc trà.",
+      "Máy pha cà phê Espresso tích hợp cối xay hạt hình nón bằng thép không gỉ, kiểm soát nhiệt độ điện tử PID và vòi đánh sữa tạo bọt mịn chuẩn Latte Art. Rất được ưa chuộng cho gian hàng gây quỹ CLB sinh viên Hà Nội, workshop và tiệc trà.",
     includedInKit: [
       "Máy pha cà phê Breville Barista Express BES870XL",
       "Tay pha Portafilter 54mm bằng thép không gỉ + 4 rổ lọc",
@@ -1108,13 +1306,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.7/10)",
     rating: 4.9,
     reviews: 21,
-    location: "Quận 10, TP.HCM",
-    distance: "2.2 km",
-    pickupArea: "Điểm Giao Nhận Nội Thất - Khu KTX Khu A",
-    pricePerDay: 18,
-    weeklyPrice: 105,
-    securityDeposit: 120,
-    insuredUpTo: 1400,
+    location: "Trần Đại Nghĩa, Hai Bà Trưng, Hà Nội",
+    distance: "1.8 km",
+    pickupArea: "Điểm Giao Nhận Nội Thất - KTX ĐH Kinh Tế Quốc Dân",
+    handoverMethod: "delivery",
+    handoverInstructions: "Hỗ trợ giao tận phòng trọ/ký túc xá khu vực Hai Bà Trưng - Đống Đa - Thanh Xuân hoặc nhận trực tiếp tại KTX ĐH Kinh Tế Quốc Dân.",
+    pricePerDay: 45000,
+    weeklyPrice: 240000,
+    securityDeposit: 500000,
+    insuredUpTo: 12000000,
     status: "AVAILABLE",
     ownerId: HOANG_NAM.id,
     ownerName: HOANG_NAM.fullName,
@@ -1138,7 +1338,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Biểu tượng ghế công thái học thế giới với lưới 8Z Pellicle phân bổ áp lực 8 vùng và bộ đỡ cột sống PostureFit SL kép. Giải pháp tuyệt vời để thuê theo tuần/tháng trong mùa chạy deadline khóa luận tốt nghiệp, ôn thi hoặc Hackathon.",
+      "Biểu tượng ghế công thái học thế giới với lưới 8Z Pellicle phân bổ áp lực 8 vùng và bộ đỡ cột sống PostureFit SL kép. Giải pháp tuyệt vời để thuê theo tuần/tháng trong mùa chạy deadline khóa luận tốt nghiệp, ôn thi hoặc Hackathon tại Hà Nội.",
     includedInKit: [
       "Ghế Herman Miller Aeron Remastered (Size B - Graphite)",
       "Bộ đỡ thắt lưng kép PostureFit SL điều chỉnh độc lập",
@@ -1167,13 +1367,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.8/10)",
     rating: 4.9,
     reviews: 26,
-    location: "Quận 2, TP. Thủ Đức",
+    location: "Mỹ Đình, Nam Từ Liêm, Hà Nội",
     distance: "2.3 km",
-    pickupArea: "Smart Locker #E05 - Khu Thể Thao Đa Năng",
-    pricePerDay: 19,
-    weeklyPrice: 110,
-    securityDeposit: 95,
-    insuredUpTo: 1000,
+    pickupArea: "Smart Locker #B12 - Khu Thể Thao ĐHQG Hà Nội, Cầu Giấy",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Smart Locker #B12 ĐHQG Hà Nội (Xuân Thủy, Cầu Giấy) hoặc gặp trực tiếp tại Khu liên hợp thể thao Mỹ Đình.",
+    pricePerDay: 55000,
+    weeklyPrice: 290000,
+    securityDeposit: 600000,
+    insuredUpTo: 12000000,
     status: "AVAILABLE",
     ownerId: TUAN_KIET.id,
     ownerName: TUAN_KIET.fullName,
@@ -1197,7 +1399,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Đồng hồ thể thao GPS đa băng tần Garmin Fenix 7X Sapphire Solar tích hợp bản đồ địa hình TopoActive Việt Nam, đèn pin LED siêu sáng và thời lượng pin lên đến 28 ngày. Đi kèm vest nước chạy địa hình Salomon 5L và gậy leo núi Carbon.",
+      "Đồng hồ thể thao GPS đa băng tần Garmin Fenix 7X Sapphire Solar tích hợp bản đồ địa hình TopoActive Việt Nam, đèn pin LED siêu sáng và thời lượng pin lên đến 28 ngày. Đi kèm vest nước chạy địa hình Salomon 5L và gậy leo núi Carbon cho các giải chạy Sóc Sơn, Ba Vì, Mộc Châu.",
     includedInKit: [
       "Đồng hồ Garmin Fenix 7X Sapphire Solar (51mm Titanium)",
       "Dây đeo vải UltraFit Nylon thoáng khí + Dây Silicone dự phòng",
@@ -1227,13 +1429,15 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
     conditionScore: "Như mới (Tình trạng 9.8/10)",
     rating: 4.9,
     reviews: 17,
-    location: "Bình Thạnh, TP.HCM",
+    location: "Nguyễn Trãi, Thanh Xuân, Hà Nội",
     distance: "1.6 km",
-    pickupArea: "Smart Locker #C08 - Khu Đồ Họa ĐH Kiến Trúc",
-    pricePerDay: 16,
-    weeklyPrice: 95,
-    securityDeposit: 80,
-    insuredUpTo: 700,
+    pickupArea: "Smart Locker #F09 - Xưởng Đồ Họa ĐH Kiến Trúc Hà Nội",
+    handoverMethod: "locker",
+    handoverInstructions: "Nhận tại Tủ Smart Locker #F09 ĐH Kiến Trúc Hà Nội (Thanh Xuân) hoặc gặp mặt trực tiếp hướng dẫn cài đặt driver.",
+    pricePerDay: 50000,
+    weeklyPrice: 260000,
+    securityDeposit: 500000,
+    insuredUpTo: 8000000,
     status: "AVAILABLE",
     ownerId: MINH_ANH.id,
     ownerName: MINH_ANH.fullName,
@@ -1257,7 +1461,7 @@ export const RENTAL_ITEMS: RentalListingItem[] = [
       },
     ],
     summary:
-      "Bảng vẽ màn hình cảm ứng 13.3 inch Full HD tương thích Windows, macOS và Android. Hỗ trợ 4,096 mức lực nhấn, cảm ứng nghiêng mượt mà. Tuyệt vời cho sinh viên đồ họa vẽ minh họa, storyboard, làm animation và ghi chú bài giảng chuyên sâu.",
+      "Bảng vẽ màn hình cảm ứng 13.3 inch Full HD tương thích Windows, macOS và Android. Hỗ trợ 4,096 mức lực nhấn, cảm ứng nghiêng mượt mà. Tuyệt vời cho sinh viên đồ họa Hà Nội vẽ minh họa, storyboard, làm animation và ghi chú bài giảng chuyên sâu.",
     includedInKit: [
       "Bảng vẽ màn hình Wacom One 13 Touch",
       "Bút cảm ứng Wacom One Pen (Không cần sạc hay dùng pin)",
@@ -1298,8 +1502,8 @@ export const FREQUENTLY_RENTED_TOGETHER: RelatedAccessoryItem[] = [
     rating: 4.9,
     reviews: 31,
     title: "Gimbal Chống Rung DJI RS 3 Pro",
-    location: "Khu ĐHQG • Cách 1.4 km",
-    pricePerDay: 32,
+    location: "Bách Khoa, Hai Bà Trưng • Cách 1.4 km",
+    pricePerDay: 90000,
     image:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuCZLPeyA08PN8tRtBH98U03CxwUI5GNhxmgMSS4zE4JEo8fgCcYWAZaNAOzfRoseGZEBR5OY0mZADH_o_jwRS39Ydoija7eTMVf_izueR4FKmwJ10p-j9Lct_gKr11oApcaJQNx6lj1DYzVJllU8JPrBPLjfxEPtIhGXI3nqO3_4EGiwDbbtWIVqTCEqAGDD1-hvfM1RjAMd4wmN6g4EJQTrVgpG760f_rnzecLj0AZB2JNBxJ_nKpb1w",
     alt: "Tay cầm chống rung DJI RS 3 Pro sợi carbon.",
@@ -1311,8 +1515,8 @@ export const FREQUENTLY_RENTED_TOGETHER: RelatedAccessoryItem[] = [
     rating: 5.0,
     reviews: 24,
     title: "Ống Kính Sony FE 70-200mm GM II",
-    location: "Quận 1 • Cách 1.8 km",
-    pricePerDay: 42,
+    location: "Tạ Quang Bửu, Hai Bà Trưng • Cách 1.6 km",
+    pricePerDay: 130000,
     image:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuCKrdA8avKHz_tDXqLmxuV5afwOc2qlhskexYQ8BdwPuMmmNQes4hw-cl6hfDcZvdlKwH-hGz-Tear5KlcBVq7DhWe8BMctrxt3l2xPvED4I1nbFDuQ2Pui2uoZbFucgF7H-rMbY20wkSIN5verzTmQLQohLDiyO4Q3MOo26EPBktipyCVMP6lmQvOUFpS9uVfvbhFR0vTvf-foVqlZ0nuYEvOKRdctC3RbOX_jNzzOSSb-njMVSlHtbA",
     alt: "Ống kính tele Sony FE 70-200mm f/2.8 GM OSS II.",
@@ -1324,8 +1528,8 @@ export const FREQUENTLY_RENTED_TOGETHER: RelatedAccessoryItem[] = [
     rating: 5.0,
     reviews: 29,
     title: "Bộ Loa & Mic Không Dây Bose S1 Pro+",
-    location: "Quận 5 • Cách 2.5 km",
-    pricePerDay: 38,
+    location: "Dịch Vọng Hậu, Cầu Giấy • Cách 1.9 km",
+    pricePerDay: 120000,
     image:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuDrcswAAUQMBjuNfwjhgWG8KxtzUCv2i5kLWA0-z57JkS2NZQZVJKwfCfQgfs20GXxugnWxvL4_OeygSNpx3-ZuoxTiXrxsItAAhYtS4AVmjGIxwu3lBDhtzpJ_nr1RLCIFBR4uR68SyNDJxgzxoskElSztaiH_XXxrkc4XTdljm35I9q_t-mybM_eeO97Sfdnhgg6W-dCaB-tH5SW-y3h9iy71pREYsEuatvHSPbxp4THgFLn9YyJSNg",
     alt: "Loa biểu diễn di động Bose S1 Pro+ kèm micro không dây.",
@@ -1337,8 +1541,8 @@ export const FREQUENTLY_RENTED_TOGETHER: RelatedAccessoryItem[] = [
     rating: 4.9,
     reviews: 44,
     title: "Vali Nhôm Bảo Vệ Rimowa Cabin",
-    location: "Quận 3 • Cách 2.1 km",
-    pricePerDay: 28,
+    location: "Xuân Thủy, Cầu Giấy • Cách 2.1 km",
+    pricePerDay: 80000,
     image:
       "https://lh3.googleusercontent.com/aida-public/AB6AXuDb-XhpbUQUnrJTrpTYxcUjACSvnf7bNOyJyFzOKrmKerDqFk387VLyNSLvlHgGqQSLTf1PJpvSTR9-PR8gyEWVazS9RdyMBtr91sJ_8jVvQiUFVBzISIu69hbcxF0fHF8hHwdWM2U_CrZkVdy0zclt_9HLgidLg7rpHAP6Xxnm6roU8S_tgLA87RgW7PuX0zdOR2XhBpzd2Rl-3S_Pg2OEFIlTFwxikqfrg0l1O5QVg4R_IEGZqpYJWw",
     alt: "Vali nhôm bảo vệ thiết bị Rimowa.",
@@ -1367,7 +1571,21 @@ const CATEGORY_ID_TO_TAB: Record<number, Exclude<CategoryTab, "All Items">> = {
 export function isReliableImageUrl(url?: string | null): boolean {
   if (!url || typeof url !== "string") return false;
   const trimmed = url.trim();
-  if (!trimmed) return false;
+  if (!trimmed || trimmed.startsWith("blob:")) return false;
+  return isBrokenSeedPatternOnly(trimmed);
+}
+
+export function resolveImageUrl(url?: string | null): string | null {
+  if (!isReliableImageUrl(url)) return null;
+  const trimmed = url!.trim();
+  if (trimmed.startsWith("/uploads/")) {
+    const apiBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(/\/$/, "");
+    return `${apiBase}${trimmed}`;
+  }
+  return trimmed;
+}
+
+function isBrokenSeedPatternOnly(trimmed: string): boolean {
   // Loại bỏ các chuỗi fake sequential trong bản seed cũ
   const brokenPatterns = [
     "1x2y3z4w5v",
@@ -1386,6 +1604,56 @@ export function isReliableImageUrl(url?: string | null): boolean {
   return !brokenPatterns.some((pat) => trimmed.includes(pat));
 }
 
+export function compressImageFileToDataUrl(
+  file: File,
+  maxDimension = 800,
+  quality = 0.82
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không thể đọc tệp hình ảnh."));
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === "string" ? reader.result : "";
+      if (!rawDataUrl) {
+        reject(new Error("Dữ liệu ảnh trống."));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawDataUrl);
+      img.onload = () => {
+        try {
+          let { width, height } = img;
+          if (width > maxDimension || height > maxDimension) {
+            if (width >= height) {
+              height = Math.round((height * maxDimension) / width);
+              width = maxDimension;
+            } else {
+              width = Math.round((width * maxDimension) / height);
+              height = maxDimension;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, width);
+          canvas.height = Math.max(1, height);
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const compressed = canvas.toDataURL("image/jpeg", quality);
+          resolve(compressed || rawDataUrl);
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+
+}
+
 export function getCustomListings(): RentalListingItem[] {
   if (typeof window === "undefined") return [];
   try {
@@ -1401,13 +1669,26 @@ export function getCustomListings(): RentalListingItem[] {
       });
       return {
         ...item,
+        location: normalizeHanoiLocation(item.location),
+        pickupArea: normalizeHanoiLocation(item.pickupArea || item.location),
+        pricePerDay: normalizeVndAmount(item.pricePerDay || 100000),
+        weeklyPrice: normalizeVndAmount(item.weeklyPrice || (item.pricePerDay || 100000) * 5),
+        securityDeposit: normalizeVndAmount(item.securityDeposit || 500000),
+        insuredUpTo: normalizeVndAmount(item.insuredUpTo || 10000000),
         ownerId: item.ownerId ?? resolvedOwner.id,
         ownerName: item.ownerName || resolvedOwner.fullName,
         ownerEmail: item.ownerEmail || resolvedOwner.email,
         ownerAvatar: isReliableImageUrl(item.ownerAvatar)
           ? item.ownerAvatar
           : resolvedOwner.avatar,
-        ownerUniversity: item.ownerUniversity || resolvedOwner.university,
+        ownerUniversity: normalizeHanoiLocation(item.ownerUniversity || resolvedOwner.university),
+        image: isReliableImageUrl(item.image) ? item.image : RENTAL_ITEMS[0].image,
+        gallery: Array.isArray(item.gallery)
+          ? item.gallery.map((g) => ({
+              ...g,
+              src: isReliableImageUrl(g.src) ? g.src : (isReliableImageUrl(item.image) ? item.image : RENTAL_ITEMS[0].image),
+            }))
+          : [{ src: isReliableImageUrl(item.image) ? item.image : RENTAL_ITEMS[0].image, alt: item.title }],
       };
     });
   } catch {
@@ -1521,7 +1802,15 @@ export function getCustomLoanRecords(): CustomLoanRecord[] {
     const raw = window.localStorage.getItem(CUSTOM_LOANS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((rec: CustomLoanRecord) => ({
+      ...rec,
+      ownerUniversity: normalizeHanoiLocation(rec.ownerUniversity),
+      borrowerUniversity: normalizeHanoiLocation(rec.borrowerUniversity),
+      pickupLocation: normalizeHanoiLocation(rec.pickupLocation),
+      totalCost: normalizeVndAmount(rec.totalCost),
+      depositAmount: normalizeVndAmount(rec.depositAmount),
+    }));
   } catch {
     return [];
   }
@@ -1558,6 +1847,18 @@ export function updateCustomLoanStatus(
  * Hợp nhất dữ liệu thiết bị trả về từ Backend MySQL (`GET /api/items`)
  * với thông tin chi tiết trên Frontend để mọi tài khoản chủ đồ và hình ảnh luôn chính chủ, đồng nhất.
  */
+export function applyOwnerProfileOverrideToItem(item: RentalListingItem): RentalListingItem {
+  const overrides = getUserProfileOverrides();
+  const ov = overrides[item.ownerId];
+  if (!ov) return item;
+  return {
+    ...item,
+    ownerName: ov.fullName || item.ownerName,
+    ownerAvatar: ov.avatar || item.ownerAvatar,
+    ownerUniversity: ov.university || item.ownerUniversity,
+  };
+}
+
 export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): RentalListingItem[] {
   const deletedIds = new Set(getDeletedListingIds());
   const isDeleted = (item: { id: string; dbId?: number }) => {
@@ -1574,7 +1875,7 @@ export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): Rent
   ];
 
   if (!backendItems || backendItems.length === 0) {
-    return baseCatalog;
+    return baseCatalog.map(applyOwnerProfileOverrideToItem);
   }
 
   const activeBackendItems = backendItems.filter(
@@ -1597,7 +1898,7 @@ export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): Rent
     });
 
     const dbImageCandidate = dbItem.images?.[0]?.imageUrl ?? dbItem.imageUrls?.[0];
-    const validDbImage = isReliableImageUrl(dbImageCandidate) ? dbImageCandidate : undefined;
+    const validDbImage = resolveImageUrl(dbImageCandidate) ?? undefined;
 
     if (existingMatch) {
       matchedCatalogIds.add(existingMatch.id);
@@ -1611,11 +1912,12 @@ export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): Rent
         ownerName: dbItem.owner?.fullName || existingMatch.ownerName || resolvedOwner.fullName,
         ownerEmail: dbItem.owner?.email || existingMatch.ownerEmail || resolvedOwner.email,
         ownerAvatar:
-          (isReliableImageUrl(dbItem.owner?.avatarUrl) ? dbItem.owner?.avatarUrl : null) ||
+          resolveImageUrl(dbItem.owner?.avatarUrl) ||
           existingMatch.ownerAvatar ||
           resolvedOwner.avatar,
-        ownerUniversity:
-          dbItem.owner?.university || existingMatch.ownerUniversity || resolvedOwner.university,
+        ownerUniversity: normalizeHanoiLocation(
+          dbItem.owner?.university || existingMatch.ownerUniversity || resolvedOwner.university
+        ),
         image: existingMatch.image || validDbImage || RENTAL_ITEMS[0].image,
       };
     }
@@ -1640,21 +1942,23 @@ export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): Rent
       conditionScore: "Như mới (Đã kiểm định)",
       rating: resolvedOwner.rating,
       reviews: 12,
-      location: "Khu ĐHQG, TP. Thủ Đức",
+      location: "Bách Khoa, Hai Bà Trưng, Hà Nội",
       distance: "1.5 km",
-      pickupArea: "Smart Locker #B14 - Campus Hub",
-      pricePerDay: 35,
-      weeklyPrice: 210,
-      securityDeposit: 120,
-      insuredUpTo: 2500,
+      pickupArea: "Smart Locker #A04 - Cổng Parabol ĐH Bách Khoa Hà Nội",
+      handoverMethod: "locker",
+      handoverInstructions: "Nhận tại Smart Locker #A04 ĐH Bách Khoa Hà Nội hoặc gặp mặt trực tiếp tại khuôn viên trường.",
+      pricePerDay: 90000,
+      weeklyPrice: 480000,
+      securityDeposit: 600000,
+      insuredUpTo: 15000000,
       status: dbItem.status,
       ownerId: dbItem.owner?.id ?? resolvedOwner.id,
       ownerName: dbItem.owner?.fullName || resolvedOwner.fullName,
       ownerEmail: dbItem.owner?.email || resolvedOwner.email,
       ownerAvatar:
-        (isReliableImageUrl(dbItem.owner?.avatarUrl) ? dbItem.owner?.avatarUrl : null) ||
+        resolveImageUrl(dbItem.owner?.avatarUrl) ||
         resolvedOwner.avatar,
-      ownerUniversity: dbItem.owner?.university || resolvedOwner.university,
+      ownerUniversity: normalizeHanoiLocation(dbItem.owner?.university || resolvedOwner.university),
       ownerRating: resolvedOwner.rating,
       ownerReviews: resolvedOwner.reviews,
       ownerResponseTime: resolvedOwner.responseTime,
@@ -1685,7 +1989,9 @@ export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): Rent
   const remainingCatalog = baseCatalog.filter(
     (item) => !matchedCatalogIds.has(item.id) && !isDeleted(item)
   );
-  return [...syncedFromDb, ...remainingCatalog].filter((item) => !isDeleted(item));
+  return [...syncedFromDb, ...remainingCatalog]
+    .filter((item) => !isDeleted(item))
+    .map(applyOwnerProfileOverrideToItem);
 }
 
 export function getRentalItemById(id?: string | null): RentalListingItem {
@@ -1712,5 +2018,5 @@ export function getRentalItemById(id?: string | null): RentalListingItem {
       (!Number.isNaN(numId) && numId > 0 && item.dbId === numId)
   );
 
-  return found ?? allItems[0];
+  return applyOwnerProfileOverrideToItem(found ?? allItems[0]);
 }

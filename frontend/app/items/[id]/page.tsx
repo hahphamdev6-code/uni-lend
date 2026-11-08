@@ -6,9 +6,12 @@ import { itemService } from "../../../lib/api/itemService";
 import { useAuth } from "../../auth-context";
 import {
   CATEGORY_LABELS_VI,
+  formatVnd,
   FREQUENTLY_RENTED_TOGETHER,
   getRentalItemById,
   getSystemUser,
+  HANDOVER_LABELS_VI,
+  type HandoverMethod,
   isReliableImageUrl,
   SYSTEM_USERS,
   type RentalItem,
@@ -17,7 +20,7 @@ import { AppHeader } from "../../app-header";
 
 const EDITORIAL_REVIEWS = [
   {
-    id: "minh-quan",
+    id: "minh-quan", userId: SYSTEM_USERS[2].id,
     author: SYSTEM_USERS[2].fullName,
     university: SYSTEM_USERS[2].university,
     date: "18 Th10, 2026",
@@ -28,7 +31,7 @@ const EDITORIAL_REVIEWS = [
     meta: "Đã thuê 4 ngày • Đồ án Kỹ thuật & Truyền thông",
   },
   {
-    id: "lan-anh",
+    id: "lan-anh", userId: SYSTEM_USERS[3].id,
     author: SYSTEM_USERS[3].fullName,
     university: SYSTEM_USERS[3].university,
     date: "04 Th10, 2026",
@@ -39,7 +42,7 @@ const EDITORIAL_REVIEWS = [
     meta: "Đã thuê 3 ngày • Triển lãm Đồ án Sinh viên",
   },
   {
-    id: "hoang-nam",
+    id: "hoang-nam", userId: SYSTEM_USERS[4].id,
     author: SYSTEM_USERS[4].fullName,
     university: SYSTEM_USERS[4].university,
     date: "21 Th09, 2026",
@@ -107,11 +110,15 @@ export default function ProductDetailPage({
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [rentalDays, setRentalDays] = useState(3);
-  const [deliveryMode, setDeliveryMode] = useState<"pickup" | "courier">("pickup");
+  const [deliveryMode, setDeliveryMode] = useState<HandoverMethod>(item.handoverMethod ?? "locker");
   const [requestSubmitted, setRequestSubmitted] = useState(false);
   const [messageModalOpen, setMessageModalOpen] = useState(false);
   const [messageText, setMessageText] = useState("");
   const [messageSent, setMessageSent] = useState(false);
+
+  useEffect(() => {
+    setDeliveryMode(item.handoverMethod ?? "locker");
+  }, [item.id, item.handoverMethod]);
 
   const isFavorited = isAuthenticated && favorites.includes(item.id);
 
@@ -122,17 +129,17 @@ export default function ProductDetailPage({
     returnDateObj.getMonth() + 1
   }, ${returnDateObj.getFullYear()}`;
 
-  // Pricing ledger calculation
+  // Pricing ledger calculation (VNĐ - Khu vực Hà Nội)
   const baseRentCost = item.pricePerDay * rentalDays;
   const weeklyDiscount = rentalDays >= 7 ? Math.round(baseRentCost * 0.15) : 0;
   const subtotalRent = baseRentCost - weeklyDiscount;
-  const damageWaiverFee = 12.0;
-  const platformServiceFee = 8.5;
-  const courierFee = deliveryMode === "courier" ? 15.0 : 0;
+  const damageWaiverFee = 15000;
+  const platformServiceFee = 10000;
+  const courierFee = deliveryMode === "delivery" ? 25000 : 0;
   const estimatedTotal = subtotalRent + damageWaiverFee + platformServiceFee + courierFee;
   const weeklyRateDisplay = item.weeklyPrice ?? Math.round(item.pricePerDay * 7 * 0.85);
-  const depositDisplay = item.securityDeposit ?? 150;
-  const insuredDisplay = (item.insuredUpTo ?? 3000).toLocaleString("en-US");
+  const depositDisplay = item.securityDeposit ?? 1000000;
+  const insuredDisplay = formatVnd(item.insuredUpTo ?? 25000000);
 
   const handlePrevImage = () => {
     setActiveImageIndex((prev) => (prev === 0 ? gallery.length - 1 : prev - 1));
@@ -230,7 +237,7 @@ export default function ProductDetailPage({
                   <span className="material-symbols-outlined text-[14px] text-primary">
                     verified_user
                   </span>
-                  Bảo hiểm tới ${insuredDisplay}
+                  Bảo hiểm tới {insuredDisplay}
                 </span>
               </div>
 
@@ -323,7 +330,9 @@ export default function ProductDetailPage({
                 </div>
                 <div>
                   <p className="text-label-md text-outline uppercase tracking-wider">Bàn giao</p>
-                  <p className="text-body-md font-semibold text-primary">Smart Locker 24/7</p>
+                  <p className="text-body-md font-semibold text-primary">
+                    {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]}
+                  </p>
                 </div>
               </div>
 
@@ -397,13 +406,13 @@ export default function ProductDetailPage({
               <div className="py-4 flex items-baseline justify-between">
                 <div>
                   <span className="text-headline-md font-bold text-primary tracking-tight">
-                    ${item.pricePerDay}
+                    {formatVnd(item.pricePerDay)}
                   </span>
                   <span className="text-body-md text-outline"> / ngày</span>
                 </div>
                 <div className="text-right">
                   <span className="inline-block px-2.5 py-0.5 rounded-full text-label-md bg-surface-container text-primary font-semibold">
-                    ${weeklyRateDisplay} / tuần — tiết kiệm 15%
+                    {formatVnd(weeklyRateDisplay)} / tuần — tiết kiệm 15%
                   </span>
                 </div>
               </div>
@@ -419,7 +428,7 @@ export default function ProductDetailPage({
               <div className="flex items-center justify-between">
                 <h2 className="text-title-md text-primary">Cấu Hình Thuê Thiết Bị</h2>
                 <span className="text-label-md text-outline uppercase tracking-wider">
-                  Báo Giá Tức Thì
+                  Khu vực Hà Nội
                 </span>
               </div>
 
@@ -484,74 +493,125 @@ export default function ProductDetailPage({
                 </div>
               </div>
 
-              {/* Handover / Delivery Mode Selection */}
+              {/* Handover / Delivery Mode Selection (All 3 Methods) */}
               <div className="space-y-2">
-                <label className="text-label-md text-outline uppercase tracking-wider block">
-                  Phương thức nhận thiết bị
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-label-md text-outline uppercase tracking-wider block">
+                    Phương thức vận chuyển &amp; nhận đồ
+                  </label>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-secondary/10 text-secondary">
+                    Chủ đồ ưu tiên: {HANDOVER_LABELS_VI[item.handoverMethod ?? "locker"]}
+                  </span>
+                </div>
                 <div className="space-y-2">
+                  {/* Method 1: Smart Locker 24/7 */}
                   <label
                     onClick={() => {
-                      setDeliveryMode("pickup");
+                      setDeliveryMode("locker");
                       setRequestSubmitted(false);
                     }}
                     className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
-                      deliveryMode === "pickup"
+                      deliveryMode === "locker"
                         ? "border-primary bg-surface-bright"
                         : "border-outline-variant/40 hover:border-outline bg-surface-container-lowest"
                     }`}
                   >
                     <div className="flex items-center gap-3">
                       <input
-                        checked={deliveryMode === "pickup"}
-                        onChange={() => setDeliveryMode("pickup")}
+                        checked={deliveryMode === "locker"}
+                        onChange={() => setDeliveryMode("locker")}
                         className="w-4 h-4 text-primary focus:ring-primary border-outline accent-primary"
                         name="delivery"
                         type="radio"
                       />
                       <div>
                         <span className="text-body-md font-semibold text-primary block">
-                          Nhận tại {item.pickupArea ?? "Smart Locker Khu Công Nghệ"}
+                          Smart Locker 24/7 — {item.pickupArea ?? item.location}
                         </span>
                         <span className="text-body-sm text-outline">
-                          Cấp mã PIN mở tủ khóa 24/7 ngay khi xác nhận
+                          Cấp mã PIN mở tủ tự động 24/7 tại trường ở Hà Nội
                         </span>
                       </div>
                     </div>
-                    <span className="text-label-md font-bold text-primary">Miễn phí</span>
+                    <span className="text-label-md font-bold text-primary shrink-0">Miễn phí</span>
                   </label>
 
+                  {/* Method 2: Gặp mặt trực tiếp */}
                   <label
                     onClick={() => {
-                      setDeliveryMode("courier");
+                      setDeliveryMode("meetup");
                       setRequestSubmitted(false);
                     }}
                     className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
-                      deliveryMode === "courier"
+                      deliveryMode === "meetup"
                         ? "border-primary bg-surface-bright"
                         : "border-outline-variant/40 hover:border-outline bg-surface-container-lowest"
                     }`}
                   >
                     <div className="flex items-center gap-3">
                       <input
-                        checked={deliveryMode === "courier"}
-                        onChange={() => setDeliveryMode("courier")}
+                        checked={deliveryMode === "meetup"}
+                        onChange={() => setDeliveryMode("meetup")}
                         className="w-4 h-4 text-primary focus:ring-primary border-outline accent-primary"
                         name="delivery"
                         type="radio"
                       />
                       <div>
                         <span className="text-body-md font-semibold text-primary block">
-                          Giao tận nơi trong khuôn viên (Campus Express)
+                          Gặp mặt trực tiếp tại trường ({item.ownerUniversity ?? "Khu vực Hà Nội"})
                         </span>
                         <span className="text-body-sm text-outline">
-                          Giao bảo đảm trong hộp chống sốc trước 09:00 sáng
+                          Hẹn gặp trực tiếp chủ đồ {item.ownerName} để kiểm tra &amp; nhận máy
                         </span>
                       </div>
                     </div>
-                    <span className="text-label-md font-bold text-primary">+$15.00</span>
+                    <span className="text-label-md font-bold text-primary shrink-0">Miễn phí</span>
+                  </label>
+
+                  {/* Method 3: Giao hàng tận nơi */}
+                  <label
+                    onClick={() => {
+                      setDeliveryMode("delivery");
+                      setRequestSubmitted(false);
+                    }}
+                    className={`flex items-center justify-between p-3 rounded-lg border cursor-pointer transition-all ${
+                      deliveryMode === "delivery"
+                        ? "border-primary bg-surface-bright"
+                        : "border-outline-variant/40 hover:border-outline bg-surface-container-lowest"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <input
+                        checked={deliveryMode === "delivery"}
+                        onChange={() => setDeliveryMode("delivery")}
+                        className="w-4 h-4 text-primary focus:ring-primary border-outline accent-primary"
+                        name="delivery"
+                        type="radio"
+                      />
+                      <div>
+                        <span className="text-body-md font-semibold text-primary block">
+                          Giao hàng tận nơi nội thành Hà Nội (Campus Express)
+                        </span>
+                        <span className="text-body-sm text-outline">
+                          Giao bảo đảm trong hộp chống sốc tới ký túc xá / địa chỉ tại Hà Nội
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-label-md font-bold text-primary shrink-0">+25.000đ</span>
                   </label>
                 </div>
+
+                {item.handoverInstructions && (
+                  <div className="p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-body-sm text-on-surface-variant flex items-start gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-secondary mt-0.5 shrink-0">
+                      pin_drop
+                    </span>
+                    <span>
+                      <strong className="text-primary">Ghi chú bàn giao từ chủ đồ:</strong>{" "}
+                      {item.handoverInstructions}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Refundable Deposit Line */}
@@ -561,7 +621,7 @@ export default function ProductDetailPage({
                   <span>Tiền cọc hoàn trả (Escrow Hold)</span>
                 </div>
                 <span className="font-semibold text-primary">
-                  ${depositDisplay.toFixed(2)} (Chỉ phong tỏa, hoàn 100%)
+                  {formatVnd(depositDisplay)} (Chỉ phong tỏa, hoàn 100%)
                 </span>
               </div>
 
@@ -569,17 +629,17 @@ export default function ProductDetailPage({
               <div className="space-y-2 pt-2 border-t border-surface-container text-body-md">
                 <div className="flex justify-between text-on-surface-variant">
                   <span>
-                    ${item.pricePerDay.toFixed(2)} × {rentalDays} ngày
+                    {formatVnd(item.pricePerDay)} × {rentalDays} ngày
                   </span>
                   <span className="text-label-numeric text-primary">
-                    ${baseRentCost.toFixed(2)}
+                    {formatVnd(baseRentCost)}
                   </span>
                 </div>
 
                 {weeklyDiscount > 0 && (
                   <div className="flex justify-between text-emerald-700 font-medium">
                     <span>Ưu đãi thuê theo tuần (Giảm 15%)</span>
-                    <span className="text-label-numeric">−${weeklyDiscount.toFixed(2)}</span>
+                    <span className="text-label-numeric">−{formatVnd(weeklyDiscount)}</span>
                   </div>
                 )}
 
@@ -588,21 +648,21 @@ export default function ProductDetailPage({
                     Gói bảo vệ thiệt hại cơ bản (SafeGuarantee™)
                     <span
                       className="material-symbols-outlined text-[14px] text-outline"
-                      title="Bảo hiểm hao mòn và sự cố ngoài ý muốn lên tới $3,000"
+                      title={`Bảo hiểm hao mòn và sự cố ngoài ý muốn lên tới ${insuredDisplay}`}
                     >
                       help_outline
                     </span>
                   </span>
                   <span className="text-label-numeric text-primary">
-                    ${damageWaiverFee.toFixed(2)}
+                    {formatVnd(damageWaiverFee)}
                   </span>
                 </div>
 
-                {deliveryMode === "courier" && (
+                {deliveryMode === "delivery" && (
                   <div className="flex justify-between text-on-surface-variant">
-                    <span>Phí giao tận nơi Campus Express</span>
+                    <span>Phí giao tận nơi nội thành Hà Nội</span>
                     <span className="text-label-numeric text-primary">
-                      ${courierFee.toFixed(2)}
+                      {formatVnd(courierFee)}
                     </span>
                   </div>
                 )}
@@ -610,13 +670,13 @@ export default function ProductDetailPage({
                 <div className="flex justify-between text-on-surface-variant">
                   <span>Phí vận hành nền tảng &amp; Smart Locker</span>
                   <span className="text-label-numeric text-primary">
-                    ${platformServiceFee.toFixed(2)}
+                    {formatVnd(platformServiceFee)}
                   </span>
                 </div>
 
                 <div className="flex justify-between pt-3 border-t border-surface-container text-title-md font-bold text-primary">
                   <span>Tổng chi phí dự kiến</span>
-                  <span className="text-title-lg font-bold">${estimatedTotal.toFixed(2)}</span>
+                  <span className="text-title-lg font-bold">{formatVnd(estimatedTotal)}</span>
                 </div>
               </div>
 
@@ -626,7 +686,7 @@ export default function ProductDetailPage({
                   href={`/rental-request?itemId=${item.id}&days=${rentalDays}&mode=${deliveryMode}`}
                   className="btn-unilend-cta w-full py-3.5 px-6 rounded-lg text-body-lg font-semibold flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer"
                 >
-                  <span>Tiếp tục Đặt Thuê Thiết Bị — ${estimatedTotal.toFixed(2)}</span>
+                  <span>Tiếp tục Đặt Thuê Thiết Bị — {formatVnd(estimatedTotal)}</span>
                   <span className="material-symbols-outlined text-[18px]">
                     arrow_forward
                   </span>
@@ -689,7 +749,7 @@ export default function ProductDetailPage({
               <div className="flex items-center gap-3.5">
                 <div className="relative flex-shrink-0">
                   <img
-                    className="w-[52px] h-[52px] rounded-full object-cover border-2 border-surface-container"
+                    className="w-[52px] h-[52px] rounded-full object-cover border-2 border-surface-container cursor-pointer hover:ring-2 hover:ring-secondary transition-all" onClick={() => { window.location.href = `/users/${item.ownerId}`; }} title={`Xem hồ sơ ${item.ownerName}`}
                     alt={`Chủ sở hữu thiết bị ${item.ownerName}`}
                     src={item.ownerAvatar}
                   />
@@ -700,7 +760,7 @@ export default function ProductDetailPage({
                 </div>
                 <div>
                   <div className="flex items-center gap-1.5">
-                    <h3 className="text-title-md text-primary font-bold">{item.ownerName}</h3>
+                    <Link href={`/users/${item.ownerId}`} className="text-title-md text-primary font-bold hover:text-secondary transition-colors">{item.ownerName}</Link>
                     <span
                       className="material-symbols-outlined text-[16px] text-secondary"
                       title="Chủ đồ đã xác thực (.edu)"
@@ -721,7 +781,7 @@ export default function ProductDetailPage({
                   <span>{(item.ownerRating ?? item.rating).toFixed(2)}</span>
                 </div>
                 <p className="text-body-sm text-outline">
-                  {item.ownerReviews ?? 48} lượt đánh giá
+                  {item.ownerReviews ?? 48} lượt đánh giá • <Link href={`/users/${item.ownerId}`} className="text-secondary font-semibold hover:underline">Xem hồ sơ</Link>
                 </p>
               </div>
             </div>
@@ -912,13 +972,13 @@ export default function ProductDetailPage({
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-2.5">
                         <img
-                          className="w-9 h-9 rounded-full object-cover"
+                          className="w-9 h-9 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all" onClick={() => { window.location.href = `/users/${review.userId}`; }} title={`Xem hồ sơ ${review.author}`}
                           alt={review.alt}
                           src={review.avatar}
                         />
                         <div>
                           <h4 className="text-body-md font-semibold text-primary">
-                            {review.author}
+                            <Link href={`/users/${review.userId}`} className="hover:text-secondary transition-colors">{review.author}</Link>
                           </h4>
                           <span className="text-body-sm text-outline">{review.date}</span>
                         </div>
@@ -1004,7 +1064,7 @@ export default function ProductDetailPage({
                 <div className="pt-4 mt-3 border-t border-surface-container flex items-center justify-between">
                   <div>
                     <span className="text-title-md font-bold text-primary">
-                      ${related.pricePerDay}
+                      {formatVnd(related.pricePerDay)}
                     </span>
                     <span className="text-body-sm text-outline"> / ngày</span>
                   </div>
@@ -1113,13 +1173,13 @@ export default function ProductDetailPage({
             <div className="flex items-center justify-between pb-4 border-b border-surface-container mb-4">
               <div className="flex items-center gap-3">
                 <img
-                  className="w-10 h-10 rounded-full object-cover"
+                  className="w-10 h-10 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all" onClick={() => { window.location.href = `/users/${item.ownerId}`; }}
                   src={item.ownerAvatar}
                   alt={item.ownerName}
                 />
                 <div>
                   <h3 className="text-title-md font-bold text-primary">
-                    Nhắn tin cho {item.ownerName}
+                    Nhắn tin cho <Link href={`/users/${item.ownerId}`} className="hover:text-secondary transition-colors">{item.ownerName}</Link>
                   </h3>
                   <p className="text-body-sm text-outline">
                     {item.ownerUniversity} • Phản hồi trong ~{item.ownerResponseTime ?? "10 phút"}
