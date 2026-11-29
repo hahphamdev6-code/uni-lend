@@ -1,16 +1,18 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../auth-context";
-import { AppHeader } from "../app-header";
+import { itemService } from "../../lib/api/itemService";
 import { loanService } from "../../lib/api/loanService";
 import {
+  findRentalItemById,
   formatVnd,
-  getRentalItemById,
   HANDOVER_LABELS_VI,
   type HandoverMethod,
+  mapBackendItemToRentalListing,
+  RENTAL_ITEMS,
   saveCustomLoanRecord,
   type RentalListingItem,
 } from "../rental-catalog";
@@ -22,7 +24,32 @@ function RentalRequestContent() {
   const initialDays = parseInt(searchParams.get("days") || "3", 10) || 3;
   const rawMode = searchParams.get("mode");
 
-  const item: RentalListingItem = useMemo(() => getRentalItemById(itemId), [itemId]);
+  const catalogItem = useMemo(() => findRentalItemById(itemId), [itemId]);
+  const [liveItem, setLiveItem] = useState<RentalListingItem | null>(null);
+  const numericItemId = catalogItem?.dbId ?? Number(itemId);
+  const hasNumericItemId = Number.isFinite(numericItemId) && numericItemId > 0;
+  const [isLoadingItem, setIsLoadingItem] = useState<boolean>(hasNumericItemId);
+  const item: RentalListingItem = liveItem ?? catalogItem ?? RENTAL_ITEMS[0];
+
+  useEffect(() => {
+    if (!hasNumericItemId) return;
+    let active = true;
+    itemService
+      .getById(numericItemId)
+      .then((dbItem) => {
+        if (active && dbItem?.title) {
+          setLiveItem(mapBackendItemToRentalListing(dbItem));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingItem(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasNumericItemId, numericItemId]);
+
   const initialMode: HandoverMethod =
     rawMode === "delivery" || rawMode === "courier"
       ? "delivery"
@@ -31,7 +58,7 @@ function RentalRequestContent() {
         : rawMode === "locker" || rawMode === "pickup"
           ? "locker"
           : (item.handoverMethod ?? "locker");
-  const { isAuthenticated, user, login } = useAuth();
+  const { isHydrated, isAuthenticated, user } = useAuth();
 
   // Schedule & Duration
   const [rentalDays, setRentalDays] = useState(initialDays);
@@ -42,7 +69,12 @@ function RentalRequestContent() {
     const d = String(now.getDate()).padStart(2, "0");
     return `${y}-${m}-${d}`;
   }, []);
-  const [pickupDate, setPickupDate] = useState(todayStr);
+  const rawStart = searchParams.get("start");
+  const initialPickupDate =
+    rawStart && /^\d{4}-\d{2}-\d{2}$/.test(rawStart) && rawStart >= todayStr
+      ? rawStart
+      : todayStr;
+  const [pickupDate, setPickupDate] = useState(initialPickupDate);
   const [handoverWindow, setHandoverWindow] = useState("Buổi sáng (09:00 - 12:00) - Khuyên dùng");
   const [isEditingPickupDate, setIsEditingPickupDate] = useState(false);
 
@@ -55,13 +87,16 @@ function RentalRequestContent() {
   const [logisticsOption, setLogisticsOption] = useState<HandoverMethod>(initialMode);
 
   // Contact details & Note
-  const [phone, setPhone] = useState(user.phone || "0902345678");
+  const [phoneOverride, setPhoneOverride] = useState<string | null>(null);
+  const phone = phoneOverride ?? (isHydrated ? user.phone : "") ?? "";
+  const setPhone = (val: string) => setPhoneOverride(val);
   const [note, setNote] = useState("");
   const [agreeTerms, setAgreeTerms] = useState(false);
 
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [contactMessage, setContactMessage] = useState("");
   const [contactSent, setContactSent] = useState(false);
@@ -104,35 +139,38 @@ function RentalRequestContent() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (!agreeTerms) {
-      alert("Vui lòng đồng ý với Điều khoản và Hợp đồng thuê UniLend trước khi tiếp tục.");
+      setSubmitError("Vui lòng đồng ý với Điều khoản và Hợp đồng thuê UniLend trước khi tiếp tục.");
       return;
     }
     if (!isAuthenticated) {
-      alert("Vui lòng đăng nhập để gửi yêu cầu thuê thiết bị.");
+      setSubmitError("Vui lòng đăng nhập để gửi yêu cầu thuê thiết bị.");
       router.push("/login");
       return;
     }
     setIsSubmitting(true);
     try {
-      const numericItemId = item.dbId ?? (parseInt(item.id, 10) || 1);
-      const dueDateStr = returnDateObj.toISOString().split("T")[0];
+      const parsedId = Number(item.id);
+      const numericItemId =
+        item.dbId ?? (Number.isFinite(parsedId) && parsedId > 0 ? parsedId : null);
+      if (!numericItemId) {
+        throw new Error("Thiết bị này chưa được đồng bộ với cơ sở dữ liệu.");
+      }
+
+      const dueYear = returnDateObj.getFullYear();
+      const dueMonth = String(returnDateObj.getMonth() + 1).padStart(2, "0");
+      const dueDay = String(returnDateObj.getDate()).padStart(2, "0");
+      const dueDateStr = `${dueYear}-${dueMonth}-${dueDay}`;
       const fullNote = note ? `${note} (Bàn giao: ${handoverWindow})` : `Bàn giao: ${handoverWindow}`;
 
-      let loanRef = `#UL-${Date.now().toString().slice(-6)}`;
-      try {
-        const loan = await loanService.createRequest({
-          itemId: numericItemId,
-          borrowFrom: pickupDate,
-          dueDate: dueDateStr,
-          note: fullNote,
-        });
-        if (loan?.id) {
-          loanRef = `#UL-${loan.id}`;
-        }
-      } catch {
-        // Fallback to local synchronized ledger if backend is offline or item is custom
-      }
+      const loan = await loanService.createRequest({
+        itemId: numericItemId,
+        borrowFrom: pickupDate,
+        dueDate: dueDateStr,
+        note: fullNote,
+      });
+      const loanRef = loan?.id ? `#UL-${loan.id}` : `#UL-${Date.now().toString().slice(-6)}`;
 
       saveCustomLoanRecord({
         id: loanRef,
@@ -167,21 +205,26 @@ function RentalRequestContent() {
 
       setSubmitted(true);
       router.push(
-        `/rental-request/confirmation?itemId=${encodeURIComponent(item.id)}&days=${rentalDays}&mode=${logisticsOption}&ref=${encodeURIComponent(loanRef)}`
+        `/rental-request/confirmation?itemId=${encodeURIComponent(item.id)}&days=${rentalDays}&mode=${logisticsOption}&start=${encodeURIComponent(pickupDate)}&ref=${encodeURIComponent(loanRef)}`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Gửi yêu cầu thuê thất bại. Vui lòng kiểm tra lại.";
-      alert(`Lỗi đặt thuê: ${msg}`);
+      setSubmitError(msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  return (
-    <div className="text-on-surface antialiased min-h-screen flex flex-col font-sans text-body-md selection:bg-rose-100 selection:text-black bg-[#fafafd]">
-      {/* Synchronized Header */}
-      <AppHeader />
+  if (isLoadingItem) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#fafafd]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
 
+  return (
+    <div className="text-on-surface antialiased flex-1 flex flex-col font-sans text-body-md selection:bg-rose-100 selection:text-black bg-[#fafafd]">
       {/* MAIN CANVAS */}
       <main className="flex-grow max-w-[1280px] w-full mx-auto px-6 py-8">
         {/* 1. Breadcrumbs */}
@@ -885,6 +928,14 @@ function RentalRequestContent() {
               </div>
 
               {/* Action Buttons */}
+              {submitError && (
+                <div
+                  role="alert"
+                  className="mb-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"
+                >
+                  {submitError}
+                </div>
+              )}
               <div className="space-y-3">
                 <button
                   type="submit"
@@ -901,7 +952,7 @@ function RentalRequestContent() {
                   onClick={() => setContactModalOpen(true)}
                   className="btn-unilend-cta-soft w-full h-11 font-title-md font-semibold rounded-full cursor-pointer"
                 >
-                  Lưu nháp &amp; Nhắn tin cho chủ đồ
+                  Liên hệ chủ thiết bị
                 </button>
               </div>
 
@@ -917,7 +968,7 @@ function RentalRequestContent() {
                   <span className="material-symbols-outlined text-emerald-600 text-[18px]">
                     check_circle
                   </span>
-                  <span>Mở kênh chat trực tiếp với chủ máy sau khi gửi yêu cầu</span>
+                  <span>Hiển thị thông tin liên hệ chủ máy sau khi gửi yêu cầu</span>
                 </div>
                 <div className="flex items-center gap-2 text-body-sm text-on-surface-variant">
                   <span className="material-symbols-outlined text-emerald-600 text-[18px]">
@@ -967,7 +1018,7 @@ function RentalRequestContent() {
                   />
                 </div>
                 <div>
-                  <h4 className="font-bold text-primary">Nhắn tin cho {item.ownerName}</h4>
+                  <h4 className="font-bold text-primary">Liên hệ {item.ownerName}</h4>
                   <p className="text-xs text-outline">{item.ownerUniversity} • Phản hồi: ~{item.ownerResponseTime ?? "12 phút"}</p>
                 </div>
               </div>
@@ -977,7 +1028,7 @@ function RentalRequestContent() {
                   setContactModalOpen(false);
                   setContactSent(false);
                 }}
-                className="text-outline hover:text-black"
+                className="text-outline hover:text-black cursor-pointer"
               >
                 <span className="material-symbols-outlined">close</span>
               </button>
@@ -985,21 +1036,44 @@ function RentalRequestContent() {
 
             <div className="py-4">
               {contactSent ? (
-                <div className="p-4 rounded-xl bg-emerald-50 text-emerald-900 text-sm">
-                  ✓ Tin nhắn đã được gửi! {item.ownerName} đã nhận được thông báo và sẽ phản hồi sớm.
+                <div className="p-4 rounded-xl bg-surface-container-low text-on-surface text-sm space-y-3">
+                  <p>
+                    Chat trực tiếp trong ứng dụng đang phát triển. Bạn có thể gửi email trực tiếp hoặc xem hồ sơ chủ thiết bị:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {item.ownerEmail && (
+                      <a
+                        href={`mailto:${item.ownerEmail}?subject=${encodeURIComponent(`[UniLend] Hỏi thuê ${item.title}`)}&body=${encodeURIComponent(contactMessage)}`}
+                        className="px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-neutral-800"
+                      >
+                        Mở Email gửi ngay
+                      </a>
+                    )}
+                    <Link
+                      href={`/users/${item.ownerId}`}
+                      className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-semibold text-primary hover:bg-white"
+                    >
+                      Xem hồ sơ chủ máy
+                    </Link>
+                  </div>
                 </div>
               ) : (
                 <>
                   <label className="block text-xs font-semibold text-outline uppercase tracking-wider mb-2">
-                    Nội dung tin nhắn
+                    Nội dung liên hệ
                   </label>
                   <textarea
                     rows={4}
                     value={contactMessage}
                     onChange={(e) => setContactMessage(e.target.value)}
-                    placeholder="Chào Marcus, mình quan tâm đến bộ máy Sony A7 IV cho dự án quay 3 ngày..."
+                    placeholder={`Chào ${item.ownerName}, mình quan tâm đến thiết bị ${item.title}...`}
                     className="w-full p-3 rounded-xl border border-outline-variant text-sm focus:border-black focus:ring-1 focus:ring-black"
                   />
+                  {item.ownerEmail && (
+                    <p className="text-[11px] text-outline mt-1.5">
+                      Email chủ thiết bị: <span className="font-medium text-on-surface">{item.ownerEmail}</span>
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -1011,7 +1085,7 @@ function RentalRequestContent() {
                   setContactModalOpen(false);
                   setContactSent(false);
                 }}
-                className="px-4 py-2 rounded-lg border border-outline-variant text-sm font-semibold hover:bg-neutral-50"
+                className="px-4 py-2 rounded-lg border border-outline-variant text-sm font-semibold hover:bg-neutral-50 cursor-pointer"
               >
                 Đóng
               </button>
@@ -1023,9 +1097,9 @@ function RentalRequestContent() {
                       setContactSent(true);
                     }
                   }}
-                  className="px-5 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800"
+                  className="px-5 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800 cursor-pointer"
                 >
-                  Gửi tin nhắn
+                  Chuẩn bị liên hệ
                 </button>
               )}
             </div>
@@ -1039,21 +1113,18 @@ function RentalRequestContent() {
           <div className="flex items-center gap-3">
             <span className="text-title-md font-bold text-primary">UNILEND.™</span>
             <span className="text-body-sm text-on-surface-variant">
-              © 2025 UniLend Inc. Bảo lưu mọi quyền.
+              © 2026 UniLend Inc. Bảo lưu mọi quyền.
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-6 text-label-md text-on-surface-variant">
-            <Link className="hover:text-primary transition-colors" href="/#privacy">
+            <Link className="hover:text-primary transition-colors" href="/policies#privacy">
               Chính sách bảo mật
             </Link>
-            <Link className="hover:text-primary transition-colors" href="/#terms">
+            <Link className="hover:text-primary transition-colors" href="/policies#terms">
               Điều khoản dịch vụ
             </Link>
-            <Link className="hover:text-primary transition-colors" href="/#security">
-              Bảo mật hệ thống
-            </Link>
-            <Link className="hover:text-primary transition-colors" href="/#cookies">
-              Tùy chọn Cookie
+            <Link className="hover:text-primary transition-colors" href="/policies#safety">
+              An toàn &amp; Bảo hiểm
             </Link>
           </div>
         </div>

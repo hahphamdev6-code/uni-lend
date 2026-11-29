@@ -1,0 +1,9 @@
+ALTER TABLE items ADD COLUMN brand VARCHAR(100);
+ALTER TABLE items ADD COLUMN item_condition VARCHAR(30);
+ALTER TABLE items ADD COLUMN location VARCHAR(255);
+ALTER TABLE items ADD COLUMN handover_method VARCHAR(30);
+ALTER TABLE items ADD COLUMN handover_instructions VARCHAR(1000);
+ALTER TABLE items ADD COLUMN price_per_day INT;
+ALTER TABLE items ADD COLUMN security_deposit INT;
+ALTER TABLE items ADD COLUMN min_rental_days INT;
+ALTER TABLE items ADD COLUMN max_rental_days INT;

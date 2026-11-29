@@ -1,28 +1,48 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useAuth } from "../auth-context";
-import { AppHeader } from "../app-header";
+import { getAuthToken } from "../../lib/api/apiClient";
 import { itemService } from "../../lib/api/itemService";
+import { loanService } from "../../lib/api/loanService";
+import { reviewService } from "../../lib/api/reviewService";
 import { userService } from "../../lib/api/userService";
+import type { Loan, Review } from "../../lib/api/types";
 import {
   DEFAULT_USER_BIOS,
   RENTAL_ITEMS,
   SYSTEM_USERS,
   HANDOVER_LABELS_VI,
+  calculateRentalDays,
+  findRentalItemById,
   formatVnd,
   getCustomListings,
-  getCustomLoanRecords,
   getDeletedListingIds,
-  getSystemUserWithOverrides,
   compressImageFileToDataUrl,
   isReliableImageUrl,
-  mergeBackendItemsWithCatalog,
+  mapBackendItemToRentalListing,
   deleteCustomListing,
+  resolveImageUrl,
   type RentalListingItem,
-  type CustomLoanRecord,
 } from "../rental-catalog";
+
+function formatDisplayDate(dateStr?: string | null): string {
+  if (!dateStr) return "—";
+  const dateOnly = dateStr.split("T")[0];
+  const parts = dateOnly.split("-");
+  if (parts.length === 3) {
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  const parsed = new Date(dateStr);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+}
 
 type ManagementTab = "rentals" | "listings" | "history" | "favorites" | "reviews";
 type EditModalTab = "info" | "password";
@@ -44,11 +64,13 @@ const PRESET_AVATARS = SYSTEM_USERS.map((u) => ({
 }));
 
 export default function ProfileDashboardPage() {
-  const { user, updateProfile, changePassword } = useAuth();
+  const router = useRouter();
+  const { isHydrated, isAuthenticated, user, updateProfile, changePassword } = useAuth();
   const [activeTab, setActiveTab] = useState<ManagementTab>("rentals");
   const [filterTag, setFilterTag] = useState("all");
   const [myListings, setMyListings] = useState<RentalListingItem[]>([]);
-  const [customLoans, setCustomLoans] = useState<CustomLoanRecord[]>([]);
+  const [myLoans, setMyLoans] = useState<Loan[]>([]);
+  const [myReviews, setMyReviews] = useState<Review[]>([]);
 
   // Edit Profile Modal states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -92,18 +114,32 @@ export default function ProfileDashboardPage() {
   };
 
   useEffect(() => {
+    if (isHydrated && !isAuthenticated) {
+      router.replace("/login");
+    }
+  }, [isHydrated, isAuthenticated, router]);
+
+  useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("edit") === "true") {
-        openEditModal("info");
+        let active = true;
+        queueMicrotask(() => {
+          if (active) openEditModal("info");
+        });
+        return () => {
+          active = false;
+        };
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    if (!isHydrated || !isAuthenticated) return;
+    let cancelled = false;
     async function loadData() {
-      setCustomLoans(getCustomLoanRecords());
+      const hasToken = Boolean(getAuthToken());
       const deletedIds = new Set(getDeletedListingIds());
       const isDeleted = (item: { id: string; dbId?: number }) => {
         return (
@@ -115,9 +151,9 @@ export default function ProfileDashboardPage() {
       const userCustom = getCustomListings().filter(
         (item) => (item.ownerId === user.id || item.ownerEmail === user.email) && !isDeleted(item)
       );
-      const defaultMine = RENTAL_ITEMS.filter(
-        (item) => item.ownerId === user.id && !isDeleted(item)
-      );
+      const defaultMine = hasToken
+        ? []
+        : RENTAL_ITEMS.filter((item) => item.ownerId === user.id && !isDeleted(item));
 
       const seen = new Set<string>();
       const combined: RentalListingItem[] = [];
@@ -128,60 +164,128 @@ export default function ProfileDashboardPage() {
         }
       }
 
-      try {
-        const mine = await itemService.listMine();
-        if (mine?.content && mine.content.length > 0) {
-          mine.content.forEach((dbItem) => {
-            const foundIdx = combined.findIndex(
-              (c) => c.dbId === dbItem.id || c.id === String(dbItem.id)
-            );
-            if (foundIdx >= 0) {
-              combined[foundIdx] = {
-                ...combined[foundIdx],
-                title: dbItem.title || combined[foundIdx].title,
-                status: dbItem.status,
-              };
-            } else if (!isDeleted({ id: String(dbItem.id), dbId: dbItem.id })) {
-              const mapped = mergeBackendItemsWithCatalog([dbItem]);
-              const foundMapped = mapped.find(
-                (m) => m.dbId === dbItem.id || m.id === String(dbItem.id)
-              );
-              if (foundMapped && !seen.has(foundMapped.id)) {
-                seen.add(foundMapped.id);
-                combined.push(foundMapped);
-              }
-            }
-          });
+      if (hasToken) {
+        let fetchedFromDb = false;
+        let dbListings: RentalListingItem[] = [];
+        try {
+          const mine = await itemService.listMine({ page: 0, size: 50 });
+          fetchedFromDb = true;
+          dbListings = (mine?.content ?? []).map((dbItem) =>
+            mapBackendItemToRentalListing(dbItem, { ignoreLocalStorage: true })
+          );
+        } catch {
+          // offline fallback
         }
-      } catch {
-        // offline fallback
-      }
 
-      setMyListings(combined);
+        try {
+          const loansRes = await loanService.listMine({ page: 0, size: 50 });
+          if (!cancelled) {
+            setMyLoans(loansRes?.content ?? []);
+          }
+        } catch {
+          if (!cancelled) setMyLoans([]);
+        }
+
+        const numericUserId = Number(user.id);
+        if (Number.isFinite(numericUserId) && numericUserId > 0) {
+          try {
+            const reviewsRes = await reviewService.listByUser(numericUserId, { page: 0, size: 20 });
+            if (!cancelled) {
+              setMyReviews(reviewsRes?.content ?? []);
+            }
+          } catch {
+            if (!cancelled) setMyReviews([]);
+          }
+        } else if (!cancelled) {
+          setMyReviews([]);
+        }
+        if (!cancelled) {
+          setMyListings(fetchedFromDb ? dbListings : combined);
+        }
+      } else {
+        setMyLoans([]);
+        setMyReviews([]);
+        if (!cancelled) {
+          setMyListings(combined);
+        }
+      }
     }
-    loadData();
-  }, [user.id, user.email, user.fullName, user.avatar, user.university]);
+    void loadData();
+    return () => {
+      cancelled = true;
+    };
+  }, [isHydrated, isAuthenticated, user.id, user.email, user.fullName, user.avatar, user.university]);
 
   const activeRentals = useMemo(() => {
-    return customLoans.filter(
+    return myLoans.filter(
       (loan) =>
-        loan.borrowerId === user.id &&
-        loan.status !== "Completed" &&
-        loan.status !== "Cancelled"
+        String(loan.borrower.id) === String(user.id) &&
+        (loan.status === "PENDING" || loan.status === "APPROVED" || loan.status === "OVERDUE")
     );
-  }, [customLoans, user.id]);
+  }, [myLoans, user.id]);
 
   const historyRentals = useMemo(() => {
-    return customLoans.filter(
+    return myLoans.filter(
       (loan) =>
-        loan.borrowerId === user.id &&
-        (loan.status === "Completed" || loan.status === "Cancelled")
+        String(loan.borrower.id) === String(user.id) &&
+        (loan.status === "RETURNED" || loan.status === "CANCELLED" || loan.status === "REJECTED")
     );
-  }, [customLoans, user.id]);
+  }, [myLoans, user.id]);
 
-  const reviewer1 = getSystemUserWithOverrides({ id: SYSTEM_USERS[2].id });
-  const reviewer2 = getSystemUserWithOverrides({ id: SYSTEM_USERS[3].id });
-  const reviewer3 = getSystemUserWithOverrides({ id: SYSTEM_USERS[4].id });
+  const pendingIncomingCount = useMemo(() => {
+    return myLoans.filter(
+      (loan) => String(loan.owner?.id) === String(user.id) && loan.status === "PENDING"
+    ).length;
+  }, [myLoans, user.id]);
+
+  const completedTransactionsCount = useMemo(() => {
+    return myLoans.filter((loan) => loan.status === "RETURNED").length;
+  }, [myLoans]);
+
+  const averageRating = useMemo(() => {
+    if (myReviews.length === 0) return user.rating;
+    const sum = myReviews.reduce((acc, r) => acc + r.rating, 0);
+    return sum / myReviews.length;
+  }, [myReviews, user.rating]);
+
+  const displayReviewCount = myReviews.length > 0 ? myReviews.length : user.reviews;
+
+  const [filterNowMs] = useState(() => Date.now());
+
+  const filteredActiveRentals = useMemo(() => {
+    if (filterTag === "all") return activeRentals;
+    if (filterTag === "urgent") {
+      return activeRentals.filter((loan) => {
+        if (loan.status === "OVERDUE") return true;
+        if (!loan.dueDate) return false;
+        const dueMs = Date.parse(loan.dueDate);
+        if (Number.isNaN(dueMs)) return false;
+        const diffDays = (dueMs - filterNowMs) / (1000 * 60 * 60 * 24);
+        return diffDays <= 3;
+      });
+    }
+    return activeRentals.filter((loan) => {
+      const matched = findRentalItemById(String(loan.item.id));
+      return matched?.category === "Electronics" || /macbook|sony|camera|ipad|laptop|máy ảnh/i.test(loan.item.title);
+    });
+  }, [activeRentals, filterTag, filterNowMs]);
+
+  const filteredListings = useMemo(() => {
+    if (filterTag === "electronics") {
+      return myListings.filter((item) => item.category === "Electronics");
+    }
+    return myListings;
+  }, [myListings, filterTag]);
+
+  const filteredHistoryRentals = useMemo(() => {
+    if (filterTag === "electronics") {
+      return historyRentals.filter((loan) => {
+        const matched = findRentalItemById(String(loan.item.id));
+        return matched?.category === "Electronics" || /macbook|sony|camera|ipad|laptop|máy ảnh/i.test(loan.item.title);
+      });
+    }
+    return historyRentals;
+  }, [historyRentals, filterTag]);
 
   const handleDeleteListing = async (id: string, title: string, dbId?: number) => {
     if (confirm(`Bạn có chắc chắn muốn xóa tin đăng "${title}"?`)) {
@@ -316,19 +420,26 @@ export default function ProfileDashboardPage() {
     }
   };
 
-  const userBio = user.bio || DEFAULT_USER_BIOS[user.id] || "";
+  const userBio = user.bio || "";
+
+  if (!isHydrated || !isAuthenticated) {
+    return (
+      <div className="flex-1 bg-background flex flex-col">
+        <main className="flex-1 flex items-center justify-center text-sm text-outline">
+          Đang kiểm tra phiên đăng nhập...
+        </main>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-background text-on-surface flex flex-col relative selection:bg-secondary-fixed selection:text-on-secondary-fixed">
+    <div className="flex-1 bg-background text-on-surface flex flex-col relative selection:bg-secondary-fixed selection:text-on-secondary-fixed">
       {/* Soft Ambient Background Glows matching Stitch Design */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         <div className="absolute -top-[18%] -left-[10%] w-[58vw] h-[58vw] rounded-full blur-[120px] opacity-70 bg-gradient-to-br from-[#FEF2F6] via-[#F8EDF9] to-transparent" />
         <div className="absolute top-[28%] -right-[12%] w-[50vw] h-[50vw] rounded-full blur-[140px] opacity-60 bg-gradient-to-bl from-[#F2EDFF] via-[#EBF3FF] to-transparent" />
         <div className="absolute bottom-[-10%] left-[20%] w-[45vw] h-[45vw] rounded-full blur-[130px] opacity-50 bg-gradient-to-t from-[#FEF0F4] to-transparent" />
       </div>
-
-      {/* Synchronized Header */}
-      <AppHeader />
 
       {/* Main Workspace */}
       <main className="relative z-10 flex-grow w-full max-w-[1360px] mx-auto px-6 lg:px-12 pt-8 pb-20 space-y-10">
@@ -427,11 +538,11 @@ export default function ProfileDashboardPage() {
                   )}
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-amber-900 text-xs font-semibold">
                     <span className="material-symbols-outlined text-[14px] text-amber-600 fill-icon">star</span>
-                    {user.rating.toFixed(1)} ({user.reviews} đánh giá cộng đồng)
+                    {averageRating.toFixed(1)} ({displayReviewCount} đánh giá cộng đồng)
                   </span>
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant/30 text-xs font-semibold text-outline">
-                    <span className="material-symbols-outlined text-[14px]">calendar_today</span>
-                    Thành viên từ 2025
+                    <span className="material-symbols-outlined text-[14px]">verified</span>
+                    Thành viên UniLend
                   </span>
                 </div>
               </div>
@@ -475,12 +586,20 @@ export default function ProfileDashboardPage() {
             </div>
             <div>
               <div className="flex items-baseline gap-2 mb-1">
-                <span className="text-3xl font-bold text-on-surface">{user.activeRentalsCount}</span>
+                <span className="text-3xl font-bold text-on-surface">{activeRentals.length}</span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold">
-                  Đúng tiến độ
+                  {activeRentals.some((l) => l.status === "OVERDUE")
+                    ? "Quá hạn"
+                    : activeRentals.length > 0
+                    ? "Đúng tiến độ"
+                    : "Trống"}
                 </span>
               </div>
-              <p className="text-xs text-outline">{user.activeRentalTitle} · {user.activeRentalDue}</p>
+              <p className="text-xs text-outline">
+                {activeRentals.length > 0
+                  ? `${activeRentals[0].item.title} · Hạn trả ${formatDisplayDate(activeRentals[0].dueDate)}`
+                  : "Chưa có thiết bị đang thuê"}
+              </p>
             </div>
           </div>
 
@@ -493,12 +612,18 @@ export default function ProfileDashboardPage() {
             </div>
             <div>
               <div className="flex items-baseline gap-2 mb-1">
-                <span className="text-3xl font-bold text-on-surface">{myListings.length || 5}</span>
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed border border-secondary/20 text-xs font-semibold">
-                  +1 Yêu cầu đang chờ
-                </span>
+                <span className="text-3xl font-bold text-on-surface">{myListings.length}</span>
+                {pendingIncomingCount > 0 ? (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed border border-secondary/20 text-xs font-semibold">
+                    +{pendingIncomingCount} Yêu cầu đang chờ
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-low text-on-surface-variant border border-outline-variant/30 text-xs font-semibold">
+                    {myListings.length > 0 ? "Đang mở" : "Chưa có tin"}
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-outline">{myListings.length || 5} thiết bị đang hoạt động cho thuê</p>
+              <p className="text-xs text-outline">{myListings.length} thiết bị đang đăng cho thuê</p>
             </div>
           </div>
 
@@ -511,13 +636,17 @@ export default function ProfileDashboardPage() {
             </div>
             <div>
               <div className="flex items-baseline gap-2 mb-1">
-                <span className="text-3xl font-bold text-on-surface">24</span>
+                <span className="text-3xl font-bold text-on-surface">{completedTransactionsCount}</span>
                 <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-emerald-700">
                   <span className="material-symbols-outlined text-[14px]">check_circle</span>
-                  100%
+                  Escrow
                 </span>
               </div>
-              <p className="text-xs text-outline">Lịch sử bàn giao an toàn tuyệt đối</p>
+              <p className="text-xs text-outline">
+                {completedTransactionsCount > 0
+                  ? "Lịch sử bàn giao an toàn"
+                  : "Chưa có giao dịch hoàn tất"}
+              </p>
             </div>
           </div>
 
@@ -530,7 +659,7 @@ export default function ProfileDashboardPage() {
             </div>
             <div>
               <div className="flex items-baseline gap-2 mb-1">
-                <span className="text-3xl font-bold text-on-surface">100%</span>
+                <span className="text-3xl font-bold text-on-surface">{averageRating.toFixed(1)}/5</span>
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold">
                   Đã xác thực
                 </span>
@@ -555,7 +684,7 @@ export default function ProfileDashboardPage() {
               >
                 <span>Đơn đang thuê</span>
                 <span className="px-1.5 py-0.5 bg-white/20 rounded-full text-[11px]">
-                  {activeRentals.length > 0 ? activeRentals.length : 1}
+                  {activeRentals.length}
                 </span>
               </button>
               <button
@@ -583,7 +712,7 @@ export default function ProfileDashboardPage() {
               >
                 <span>Lịch sử thuê</span>
                 <span className="px-1.5 py-0.5 bg-surface-container-high rounded-full text-[11px]">
-                  {historyRentals.length > 0 ? historyRentals.length : 23}
+                  {historyRentals.length}
                 </span>
               </button>
               <button
@@ -596,7 +725,9 @@ export default function ProfileDashboardPage() {
                 }`}
               >
                 <span>Đánh giá</span>
-                <span className="px-1.5 py-0.5 bg-surface-container-high rounded-full text-[11px]">18</span>
+                <span className="px-1.5 py-0.5 bg-surface-container-high rounded-full text-[11px]">
+                  {myReviews.length}
+                </span>
               </button>
             </div>
 
@@ -621,24 +752,40 @@ export default function ProfileDashboardPage() {
 
           {/* Cards Grid */}
           {activeTab === "listings" ? (
-            myListings.length === 0 ? (
+            filteredListings.length === 0 ? (
               <div className="py-16 text-center bg-surface-container-low/50 rounded-2xl border border-dashed border-outline-variant/60">
                 <span className="material-symbols-outlined text-4xl text-outline mb-2">inventory_2</span>
-                <h3 className="text-base font-bold text-on-surface">Bạn chưa đăng thiết bị nào</h3>
+                <h3 className="text-base font-bold text-on-surface">
+                  {myListings.length === 0
+                    ? "Bạn chưa đăng thiết bị nào"
+                    : "Không có tin đăng nào khớp bộ lọc"}
+                </h3>
                 <p className="text-xs text-outline mt-1 mb-5 max-w-sm mx-auto">
-                  Hãy đăng các thiết bị điện tử, máy ảnh hoặc đồ dùng bạn có để tạo thêm thu nhập bền vững!
+                  {myListings.length === 0
+                    ? "Hãy đăng các thiết bị điện tử, máy ảnh hoặc đồ dùng bạn có để tạo thêm thu nhập bền vững!"
+                    : "Thử chuyển bộ lọc sang Tất cả để xem toàn bộ thiết bị của bạn."}
                 </p>
-                <Link
-                  href="/create-listing"
-                  className="btn-unilend-cta inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold"
-                >
-                  <span className="material-symbols-outlined text-[18px]">add</span>
-                  <span>Đăng thiết bị ngay</span>
-                </Link>
+                {myListings.length === 0 ? (
+                  <Link
+                    href="/create-listing"
+                    className="btn-unilend-cta inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">add</span>
+                    <span>Đăng thiết bị ngay</span>
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setFilterTag("all")}
+                    className="btn-unilend-cta inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold cursor-pointer"
+                  >
+                    Hiển thị tất cả
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {myListings.map((item) => {
+                {filteredListings.map((item) => {
                   return (
                     <div
                       key={item.id}
@@ -709,7 +856,7 @@ export default function ProfileDashboardPage() {
                           Xem tin trên Chợ
                         </Link>
                         <Link
-                          href="/create-listing"
+                          href={`/create-listing?editId=${encodeURIComponent(String(item.dbId ?? item.id))}`}
                           className="py-2 px-3 rounded-lg border border-outline-variant/50 text-on-surface font-semibold text-xs hover:bg-surface-container-low transition-colors text-center whitespace-nowrap cursor-pointer"
                         >
                           Sửa tin
@@ -729,302 +876,262 @@ export default function ProfileDashboardPage() {
               </div>
             )
           ) : activeTab === "history" ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {historyRentals.length > 0 ? (
-                historyRentals.map((hist) => (
-                  <div
-                    key={hist.id}
-                    className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 p-6 space-y-4"
-                  >
-                    <div className="flex items-center gap-3">
-                      <img src={hist.itemImage} alt={hist.itemTitle} className="w-14 h-14 rounded-xl object-cover" />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface line-clamp-1">{hist.itemTitle}</h4>
-                        <p className="text-xs text-outline">Đã hoàn tất • Đã nhận lại cọc</p>
-                      </div>
-                    </div>
-                    <div className="text-xs space-y-1 text-on-surface-variant pt-2 border-t border-outline-variant/20">
-                      <div>Thời gian: {hist.datesLabel}</div>
-                      <div>
-                        Chủ máy:{" "}
-                        <Link
-                          href={`/users/${hist.ownerId}`}
-                          className="font-semibold text-on-surface hover:text-secondary transition-colors"
-                        >
-                          {hist.ownerName}
-                        </Link>{" "}
-                        ({hist.ownerUniversity})
-                      </div>
-                      <div>Tổng chi phí: {formatVnd(hist.totalCost)}</div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <>
-                  {/* Default History Fallback Cards */}
-                  <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <img src={RENTAL_ITEMS[2].image} alt={RENTAL_ITEMS[2].title} className="w-14 h-14 rounded-xl object-cover" />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface line-clamp-1">{RENTAL_ITEMS[2].title}</h4>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                          Hoàn tất ngày 10/10/2025
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-xs space-y-1.5 text-on-surface-variant pt-2 border-t border-outline-variant/20">
-                      <div className="flex justify-between">
-                        <span className="text-outline">Chủ thiết bị:</span>
-                        <Link
-                          href={`/users/${RENTAL_ITEMS[2].ownerId}`}
-                          className="font-semibold text-on-surface hover:text-secondary transition-colors"
-                        >
-                          {RENTAL_ITEMS[2].ownerName}
-                        </Link>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-outline">Tổng chi phí:</span>
-                        <span className="font-bold text-on-surface">160.000đ</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-outline">Ký quỹ hoàn tất:</span>
-                        <span className="text-emerald-700 font-semibold">Đã hoàn cọc 100%</span>
-                      </div>
-                    </div>
-                  </div>
+            filteredHistoryRentals.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredHistoryRentals.map((hist) => {
+                  const catalogMatch = findRentalItemById(String(hist.item.id));
+                  const itemImage =
+                    resolveImageUrl(hist.item.imageUrl) ??
+                    resolveImageUrl(catalogMatch?.image) ??
+                    RENTAL_ITEMS[0].image;
+                  const rentalDays = calculateRentalDays(hist.borrowFrom, hist.dueDate);
+                  const pricePerDay = hist.item.pricePerDay ?? catalogMatch?.pricePerDay ?? 0;
+                  const totalCost = rentalDays * pricePerDay;
+                  const statusLabel =
+                    hist.status === "RETURNED"
+                      ? `Hoàn tất • ${formatDisplayDate(hist.returnedAt || hist.dueDate)}`
+                      : hist.status === "REJECTED"
+                      ? "Bị từ chối"
+                      : "Đã hủy";
 
-                  <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <img src={RENTAL_ITEMS[3].image} alt={RENTAL_ITEMS[3].title} className="w-14 h-14 rounded-xl object-cover" />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface line-clamp-1">{RENTAL_ITEMS[3].title}</h4>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                          Hoàn tất ngày 28/09/2025
-                        </span>
-                      </div>
-                    </div>
-                    <div className="text-xs space-y-1.5 text-on-surface-variant pt-2 border-t border-outline-variant/20">
-                      <div className="flex justify-between">
-                        <span className="text-outline">Chủ thiết bị:</span>
-                        <Link
-                          href={`/users/${RENTAL_ITEMS[3].ownerId}`}
-                          className="font-semibold text-on-surface hover:text-secondary transition-colors"
-                        >
-                          {RENTAL_ITEMS[3].ownerName}
-                        </Link>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-outline">Tổng chi phí:</span>
-                        <span className="font-bold text-on-surface">295.000đ</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-outline">Ký quỹ hoàn tất:</span>
-                        <span className="text-emerald-700 font-semibold">Đã hoàn cọc 100%</span>
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          ) : activeTab === "reviews" ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {[
-                {
-                  reviewer: reviewer1,
-                  quote:
-                    "“Máy ảnh được bàn giao trong tình trạng như mới, cảm biến sạch sẽ. Nhận tại tủ Smart Locker đúng giờ, thủ tục cực kỳ nhanh gọn!”",
-                  device: "Sony Alpha 7 IV",
-                  time: "2 tuần trước",
-                },
-                {
-                  reviewer: reviewer2,
-                  quote:
-                    "“Thuê máy render đồ án tốt nghiệp, máy chạy cực êm. Trả đồ đúng hạn và tiền cọc hoàn lại gần như tức thì. Rất uy tín!”",
-                  device: "MacBook Pro M3",
-                  time: "1 tháng trước",
-                },
-                {
-                  reviewer: reviewer3,
-                  quote:
-                    "“Chủ thiết bị hướng dẫn sử dụng rất nhiệt tình. Vali có sẵn đầy đủ phụ kiện bọc bảo vệ. Sẽ tiếp tục thuê cho các chuyến đi tới.”",
-                  device: "Rimowa Cabin",
-                  time: "2 tháng trước",
-                },
-              ].map((rev) => (
-                <div
-                  key={rev.reviewer.id}
-                  className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <Link
-                        href={`/users/${rev.reviewer.id}`}
-                        className="flex items-center gap-3 group"
-                      >
+                  return (
+                    <div
+                      key={hist.id}
+                      className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 p-6 space-y-4"
+                    >
+                      <div className="flex items-center gap-3">
                         <img
-                          src={rev.reviewer.avatar}
-                          alt={rev.reviewer.fullName}
-                          className="w-10 h-10 rounded-full object-cover border border-outline-variant/40 group-hover:ring-2 group-hover:ring-secondary transition-all"
+                          src={itemImage}
+                          alt={hist.item.title}
+                          className="w-14 h-14 rounded-xl object-cover"
                         />
                         <div>
-                          <h4 className="text-sm font-bold text-on-surface group-hover:text-secondary transition-colors">
-                            {rev.reviewer.fullName}
+                          <h4 className="text-sm font-bold text-on-surface line-clamp-1">
+                            {hist.item.title}
                           </h4>
-                          <p className="text-outline text-[11px]">{rev.reviewer.university}</p>
-                        </div>
-                      </Link>
-                      <div className="flex text-amber-500">
-                        <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                        <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
-                      </div>
-                    </div>
-                    <p className="text-on-surface-variant text-xs leading-relaxed">{rev.quote}</p>
-                  </div>
-                  <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                    <span>Thiết bị: {rev.device}</span>
-                    <span>{rev.time}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            /* activeTab === "rentals" */
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {activeRentals.length > 0 ? (
-                activeRentals.map((rental) => (
-                  <div
-                    key={rental.id}
-                    className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 overflow-hidden flex flex-col justify-between hover:shadow-md transition-all duration-300 group"
-                  >
-                    <div>
-                      <div className="relative h-52 w-full overflow-hidden bg-surface-container-low">
-                        <img
-                          alt={rental.itemTitle}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          src={rental.itemImage}
-                        />
-                        <div className="absolute top-3 left-3">
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/90 backdrop-blur-md text-white text-xs font-semibold shadow-xs">
-                            <span className="material-symbols-outlined text-[14px]">alarm</span>
-                            Hạn trả: {rental.dueDate}
-                          </span>
-                        </div>
-                        <div className="absolute top-3 right-3">
-                          <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold tracking-wide uppercase">
-                            {rental.status === "Pending" ? "Chờ duyệt" : "Đang thuê"}
-                          </span>
+                          <p className="text-xs text-outline">{statusLabel}</p>
                         </div>
                       </div>
-
-                      <div className="p-6 space-y-4">
+                      <div className="text-xs space-y-1 text-on-surface-variant pt-2 border-t border-outline-variant/20">
                         <div>
-                          <h3 className="text-base font-bold text-on-surface tracking-tight group-hover:text-secondary transition-colors line-clamp-1">
-                            {rental.itemTitle}
-                          </h3>
-                          <p className="text-xs text-outline mt-0.5">Thời gian: {rental.datesLabel}</p>
+                          Thời gian: {formatDisplayDate(hist.borrowFrom)} →{" "}
+                          {formatDisplayDate(hist.dueDate)} ({rentalDays} ngày)
                         </div>
-                        <div className="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/30 space-y-2 text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="text-outline font-semibold">Chủ thiết bị</span>
-                            <Link
-                              href={`/users/${rental.ownerId}`}
-                              className="font-semibold text-on-surface hover:text-secondary transition-colors"
-                            >
-                              {rental.ownerName} ({rental.ownerUniversity})
-                            </Link>
-                          </div>
-                          <div className="flex items-start gap-2 pt-1 border-t border-outline-variant/20 text-on-surface-variant">
-                            <span className="material-symbols-outlined text-[16px] text-outline flex-shrink-0 mt-0.5">
-                              meeting_room
-                            </span>
-                            <span className="line-clamp-1">{rental.pickupLocation}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-6 pt-0 flex items-center gap-3">
-                      <Link
-                        href="/my-rentals"
-                        className="flex-1 py-2.5 px-3 rounded-lg bg-primary text-on-primary font-semibold text-xs hover:bg-slate-800 transition-all text-center cursor-pointer"
-                      >
-                        Quản lý đơn thuê
-                      </Link>
-                      <button
-                        type="button"
-                        className="py-2.5 px-4 rounded-lg border border-outline-variant/50 text-on-surface font-semibold text-xs hover:bg-surface-container-low transition-colors text-center whitespace-nowrap cursor-pointer"
-                      >
-                        Xin gia hạn
-                      </button>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 overflow-hidden flex flex-col justify-between hover:shadow-md transition-all duration-300 group">
-                  <div>
-                    <div className="relative h-52 w-full overflow-hidden bg-surface-container-low">
-                      <img
-                        alt={RENTAL_ITEMS[1].title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        src={RENTAL_ITEMS[1].image}
-                      />
-                      <div className="absolute top-3 left-3">
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/90 backdrop-blur-md text-white text-xs font-semibold shadow-xs">
-                          <span className="material-symbols-outlined text-[14px]">alarm</span>
-                          Hạn trả: 3 ngày tới (18/11)
-                        </span>
-                      </div>
-                      <div className="absolute top-3 right-3">
-                        <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold tracking-wide uppercase">
-                          Đang thuê
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="p-6 space-y-4">
-                      <div>
-                        <h3 className="text-base font-bold text-on-surface tracking-tight group-hover:text-secondary transition-colors">
-                          {RENTAL_ITEMS[1].title}
-                        </h3>
-                        <p className="text-xs text-outline mt-0.5">64GB Unified Memory · 2TB SSD · Space Black</p>
-                      </div>
-                      <div className="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/30 space-y-2 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="text-outline font-semibold">Chủ thiết bị</span>
+                        <div>
+                          Chủ máy:{" "}
                           <Link
-                            href={`/users/${RENTAL_ITEMS[1].ownerId}`}
+                            href={`/users/${hist.owner.id}`}
                             className="font-semibold text-on-surface hover:text-secondary transition-colors"
                           >
-                            {RENTAL_ITEMS[1].ownerName} ({RENTAL_ITEMS[1].ownerUniversity})
-                          </Link>
+                            {hist.owner.fullName}
+                          </Link>{" "}
+                          {hist.owner.university ? `(${hist.owner.university})` : ""}
                         </div>
-                        <div className="flex items-start gap-2 pt-1 border-t border-outline-variant/20 text-on-surface-variant">
-                          <span className="material-symbols-outlined text-[16px] text-outline flex-shrink-0 mt-0.5">
-                            meeting_room
-                          </span>
-                          <span>Nhận tại Campus Smart Locker #14</span>
+                        <div>
+                          Tổng tiền thuê: {totalCost > 0 ? formatVnd(totalCost) : "Theo thỏa thuận"}
                         </div>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-12 text-center bg-surface-container-low/40 rounded-2xl border border-dashed border-outline-variant/40 space-y-3">
+                <span className="material-symbols-outlined text-4xl text-outline">history</span>
+                <p className="text-sm text-outline">Chưa có lịch sử thuê thiết bị nào.</p>
+                <Link
+                  href="/rent"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-slate-800 transition-colors"
+                >
+                  Khám phá thiết bị cho thuê
+                </Link>
+              </div>
+            )
+          ) : activeTab === "reviews" ? (
+            myReviews.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {myReviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        {rev.reviewer ? (
+                          <Link
+                            href={`/users/${rev.reviewer.id}`}
+                            className="flex items-center gap-3 group"
+                          >
+                            {resolveImageUrl(rev.reviewer.avatarUrl) ? (
+                              <img
+                                src={resolveImageUrl(rev.reviewer.avatarUrl) ?? undefined}
+                                alt={rev.reviewer.fullName}
+                                className="w-10 h-10 rounded-full object-cover border border-outline-variant/40 group-hover:ring-2 group-hover:ring-secondary transition-all"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-outline text-xs font-bold border border-outline-variant/40">
+                                {rev.reviewer.fullName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div>
+                              <h4 className="text-sm font-bold text-on-surface group-hover:text-secondary transition-colors">
+                                {rev.reviewer.fullName}
+                              </h4>
+                              <p className="text-outline text-[11px]">
+                                {rev.reviewer.university || "Sinh viên UniLend"}
+                              </p>
+                            </div>
+                          </Link>
+                        ) : (
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-outline text-xs font-bold">
+                              UL
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-bold text-on-surface">Thành viên UniLend</h4>
+                              <p className="text-outline text-[11px]">Đã xác thực</p>
+                            </div>
+                          </div>
+                        )}
+                        <div className="flex text-amber-500">
+                          <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
+                          <span className="text-xs font-bold text-on-surface ml-1">
+                            {rev.rating.toFixed(1)}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="text-on-surface-variant text-xs leading-relaxed">
+                        {rev.comment || "Giao dịch uy tín, bàn giao đúng hẹn."}
+                      </p>
+                    </div>
+                    <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
+                      <span className="truncate mr-2">Thiết bị: {rev.itemTitle}</span>
+                      <span className="whitespace-nowrap">{formatDisplayDate(rev.createdAt)}</span>
+                    </div>
                   </div>
+                ))}
+              </div>
+            ) : (
+              <div className="py-12 text-center bg-surface-container-low/40 rounded-2xl border border-dashed border-outline-variant/40 space-y-2">
+                <span className="material-symbols-outlined text-4xl text-outline">reviews</span>
+                <p className="text-sm text-outline">Chưa có đánh giá nào từ cộng đồng.</p>
+              </div>
+            )
+          ) : (
+            /* activeTab === "rentals" */
+            filteredActiveRentals.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredActiveRentals.map((rental) => {
+                  const catalogMatch = findRentalItemById(String(rental.item.id));
+                  const itemImage =
+                    resolveImageUrl(rental.item.imageUrl) ??
+                    resolveImageUrl(catalogMatch?.image) ??
+                    RENTAL_ITEMS[0].image;
+                  const rentalDays = calculateRentalDays(rental.borrowFrom, rental.dueDate);
+                  const handoverLabel = catalogMatch
+                    ? (catalogMatch.handoverMethod
+                        ? HANDOVER_LABELS_VI[catalogMatch.handoverMethod]
+                        : undefined) ||
+                      catalogMatch.location ||
+                      "Bàn giao tại Campus"
+                    : "Bàn giao tại Campus";
 
-                  <div className="p-6 pt-0 flex items-center gap-3">
-                    <Link
-                      href="/my-rentals"
-                      className="flex-1 py-2.5 px-3 rounded-lg bg-primary text-on-primary font-semibold text-xs hover:bg-slate-800 transition-all text-center cursor-pointer"
+                  return (
+                    <div
+                      key={rental.id}
+                      className="bg-surface-container-lowest rounded-2xl border border-outline-variant/40 overflow-hidden flex flex-col justify-between hover:shadow-md transition-all duration-300 group"
                     >
-                      Quản lý đơn thuê
-                    </Link>
-                    <button
-                      type="button"
-                      className="py-2.5 px-4 rounded-lg border border-outline-variant/50 text-on-surface font-semibold text-xs hover:bg-surface-container-low transition-colors text-center whitespace-nowrap cursor-pointer"
-                    >
-                      Xin gia hạn
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+                      <div>
+                        <div className="relative h-52 w-full overflow-hidden bg-surface-container-low">
+                          <img
+                            alt={rental.item.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            src={itemImage}
+                          />
+                          <div className="absolute top-3 left-3">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full backdrop-blur-md text-white text-xs font-semibold shadow-xs ${
+                                rental.status === "OVERDUE" ? "bg-red-600/90" : "bg-amber-500/90"
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[14px]">alarm</span>
+                              Hạn trả: {formatDisplayDate(rental.dueDate)}
+                            </span>
+                          </div>
+                          <div className="absolute top-3 right-3">
+                            <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold tracking-wide uppercase">
+                              {rental.status === "PENDING"
+                                ? "Chờ duyệt"
+                                : rental.status === "OVERDUE"
+                                ? "Quá hạn"
+                                : "Đang thuê"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-6 space-y-4">
+                          <div>
+                            <h3 className="text-base font-bold text-on-surface tracking-tight group-hover:text-secondary transition-colors line-clamp-1">
+                              {rental.item.title}
+                            </h3>
+                            <p className="text-xs text-outline mt-0.5">
+                              Thời gian: {formatDisplayDate(rental.borrowFrom)} →{" "}
+                              {formatDisplayDate(rental.dueDate)} ({rentalDays} ngày)
+                            </p>
+                          </div>
+                          <div className="p-3.5 rounded-xl bg-surface-container-low/80 border border-outline-variant/30 space-y-2 text-xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-outline font-semibold">Chủ thiết bị</span>
+                              <Link
+                                href={`/users/${rental.owner.id}`}
+                                className="font-semibold text-on-surface hover:text-secondary transition-colors"
+                              >
+                                {rental.owner.fullName}
+                                {rental.owner.university ? ` (${rental.owner.university})` : ""}
+                              </Link>
+                            </div>
+                            <div className="flex items-start gap-2 pt-1 border-t border-outline-variant/20 text-on-surface-variant">
+                              <span className="material-symbols-outlined text-[16px] text-outline flex-shrink-0 mt-0.5">
+                                meeting_room
+                              </span>
+                              <span className="line-clamp-1">{handoverLabel}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="p-6 pt-0 flex items-center gap-3">
+                        <Link
+                          href="/my-rentals"
+                          className="flex-1 py-2.5 px-3 rounded-lg bg-primary text-on-primary font-semibold text-xs hover:bg-slate-800 transition-all text-center cursor-pointer"
+                        >
+                          Quản lý đơn thuê
+                        </Link>
+                        {(rental.status === "APPROVED" || rental.status === "OVERDUE") && (
+                          <Link
+                            href={`/return-item?loanId=${rental.id}`}
+                            className="py-2.5 px-4 rounded-lg border border-outline-variant/50 text-on-surface font-semibold text-xs hover:bg-surface-container-low transition-colors text-center whitespace-nowrap cursor-pointer"
+                          >
+                            Trả thiết bị
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="py-12 text-center bg-surface-container-low/40 rounded-2xl border border-dashed border-outline-variant/40 space-y-3">
+                <span className="material-symbols-outlined text-4xl text-outline">shopping_bag</span>
+                <p className="text-sm text-outline">Bạn chưa có đơn thuê nào đang hoạt động.</p>
+                <Link
+                  href="/rent"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-slate-800 transition-colors"
+                >
+                  Tìm thiết bị để thuê
+                </Link>
+              </div>
+            )
           )}
         </section>
 
@@ -1046,74 +1153,93 @@ export default function ProfileDashboardPage() {
             <div className="flex items-center gap-3 bg-surface-container-low px-4 py-2 rounded-xl border border-outline-variant/30">
               <div className="flex items-center text-amber-500">
                 {[1, 2, 3, 4, 5].map((i) => (
-                  <span key={i} className="material-symbols-outlined text-[18px] fill-icon">star</span>
+                  <span
+                    key={i}
+                    className={`material-symbols-outlined text-[18px] ${
+                      i <= Math.round(averageRating) ? "fill-icon" : "opacity-30"
+                    }`}
+                  >
+                    star
+                  </span>
                 ))}
               </div>
-              <span className="text-sm font-bold text-on-surface">4.9 / 5.0</span>
-              <span className="text-outline text-xs">(18 đánh giá)</span>
+              <span className="text-sm font-bold text-on-surface">
+                {averageRating.toFixed(1)} / 5.0
+              </span>
+              <span className="text-outline text-xs">({displayReviewCount} đánh giá)</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {[
-              {
-                reviewer: reviewer1,
-                quote:
-                  "“Máy ảnh được bàn giao trong tình trạng như mới, cảm biến sạch sẽ. Nhận tại tủ Smart Locker đúng giờ, thủ tục cực kỳ nhanh gọn!”",
-                device: "Sony Alpha 7 IV",
-                time: "2 tuần trước",
-              },
-              {
-                reviewer: reviewer2,
-                quote:
-                  "“Thuê máy render đồ án tốt nghiệp, máy chạy cực êm. Trả đồ đúng hạn và tiền cọc hoàn lại gần như tức thì. Rất uy tín!”",
-                device: "MacBook Pro M3",
-                time: "1 tháng trước",
-              },
-              {
-                reviewer: reviewer3,
-                quote:
-                  "“Chủ thiết bị hướng dẫn sử dụng rất nhiệt tình. Vali có sẵn đầy đủ phụ kiện bọc bảo vệ. Sẽ tiếp tục thuê cho các chuyến đi tới.”",
-                device: "Rimowa Cabin",
-                time: "2 tháng trước",
-              },
-            ].map((rev) => (
-              <div
-                key={rev.reviewer.id}
-                className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4 hover:border-outline-variant/70 transition-all"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <Link
-                      href={`/users/${rev.reviewer.id}`}
-                      className="flex items-center gap-3 group"
-                    >
-                      <img
-                        src={rev.reviewer.avatar}
-                        alt={rev.reviewer.fullName}
-                        className="w-10 h-10 rounded-full object-cover border border-outline-variant/40 group-hover:ring-2 group-hover:ring-secondary transition-all"
-                      />
-                      <div>
-                        <h4 className="text-sm font-bold text-on-surface group-hover:text-secondary transition-colors">
-                          {rev.reviewer.fullName}
-                        </h4>
-                        <p className="text-outline text-[11px]">{rev.reviewer.university}</p>
+          {myReviews.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {myReviews.slice(0, 3).map((rev) => (
+                <div
+                  key={rev.id}
+                  className="p-6 rounded-2xl bg-surface-container-low/60 border border-outline-variant/30 flex flex-col justify-between space-y-4 hover:border-outline-variant/70 transition-all"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      {rev.reviewer ? (
+                        <Link
+                          href={`/users/${rev.reviewer.id}`}
+                          className="flex items-center gap-3 group"
+                        >
+                          {resolveImageUrl(rev.reviewer.avatarUrl) ? (
+                            <img
+                              src={resolveImageUrl(rev.reviewer.avatarUrl) ?? undefined}
+                              alt={rev.reviewer.fullName}
+                              className="w-10 h-10 rounded-full object-cover border border-outline-variant/40 group-hover:ring-2 group-hover:ring-secondary transition-all"
+                            />
+                          ) : (
+                            <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-outline text-xs font-bold border border-outline-variant/40">
+                              {rev.reviewer.fullName.charAt(0).toUpperCase()}
+                            </div>
+                          )}
+                          <div>
+                            <h4 className="text-sm font-bold text-on-surface group-hover:text-secondary transition-colors">
+                              {rev.reviewer.fullName}
+                            </h4>
+                            <p className="text-outline text-[11px]">
+                              {rev.reviewer.university || "Sinh viên UniLend"}
+                            </p>
+                          </div>
+                        </Link>
+                      ) : (
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-full bg-surface-container-high flex items-center justify-center text-outline text-xs font-bold">
+                            UL
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-bold text-on-surface">Thành viên UniLend</h4>
+                            <p className="text-outline text-[11px]">Đã xác thực</p>
+                          </div>
+                        </div>
+                      )}
+                      <div className="flex text-amber-500">
+                        <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
+                        <span className="text-xs font-bold text-on-surface ml-1">
+                          {rev.rating.toFixed(1)}
+                        </span>
                       </div>
-                    </Link>
-                    <div className="flex text-amber-500">
-                      <span className="material-symbols-outlined text-[15px] fill-icon">star</span>
-                      <span className="text-xs font-bold text-on-surface ml-1">5.0</span>
                     </div>
+                    <p className="text-on-surface-variant text-xs leading-relaxed">
+                      {rev.comment || "Giao dịch uy tín, bàn giao đúng hẹn."}
+                    </p>
                   </div>
-                  <p className="text-on-surface-variant text-xs leading-relaxed">{rev.quote}</p>
+                  <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
+                    <span className="truncate mr-2">Thiết bị: {rev.itemTitle}</span>
+                    <span className="whitespace-nowrap">{formatDisplayDate(rev.createdAt)}</span>
+                  </div>
                 </div>
-                <div className="pt-3 border-t border-outline-variant/20 flex items-center justify-between text-outline text-[11px]">
-                  <span>Thiết bị: {rev.device}</span>
-                  <span>{rev.time}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-10 text-center bg-surface-container-low/40 rounded-2xl border border-dashed border-outline-variant/40 space-y-2">
+              <p className="text-sm text-outline">
+                Các đánh giá xác thực sau khi hoàn tất giao dịch sẽ hiển thị tại đây.
+              </p>
+            </div>
+          )}
         </section>
       </main>
 
@@ -1495,17 +1621,14 @@ export default function ProfileDashboardPage() {
         <div className="flex flex-col md:flex-row justify-between items-center w-full px-6 lg:px-12 max-w-[1360px] mx-auto gap-4">
           <p className="text-xs text-on-surface-variant">© 2026 UniLend Technologies Inc. Bảo lưu mọi quyền.</p>
           <div className="flex flex-wrap items-center gap-6 text-xs text-on-surface-variant font-medium">
-            <Link className="hover:text-primary transition-colors" href="/">
+            <Link className="hover:text-primary transition-colors" href="/policies#privacy">
               Chính sách bảo mật
             </Link>
-            <Link className="hover:text-primary transition-colors" href="/">
+            <Link className="hover:text-primary transition-colors" href="/policies#terms">
               Điều khoản dịch vụ
             </Link>
-            <Link className="hover:text-primary transition-colors" href="/">
+            <Link className="hover:text-primary transition-colors" href="/policies#safety">
               An toàn &amp; Bảo hiểm
-            </Link>
-            <Link className="hover:text-primary transition-colors" href="/">
-              Trạng thái hệ thống
             </Link>
           </div>
         </div>

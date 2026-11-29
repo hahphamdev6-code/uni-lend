@@ -56,7 +56,91 @@
 }
 
 html {
-  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+}
+
+/* ---------- Page transitions (View Transitions API via React <ViewTransition> in template.tsx) ----------
+   Old page leaves fast, new page arrives gently after it: a short crossfade with a slight rise.
+   Browsers without support simply swap pages instantly. */
+:root {
+  --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --page-exit-duration: 140ms;
+  --page-enter-duration: 320ms;
+}
+
+/* Clicks pass through to the live page while the animation runs */
+::view-transition {
+  pointer-events: none;
+}
+
+/* The rest of the document should not crossfade on top of the page animation */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-old(.page-exit) {
+  animation: var(--page-exit-duration) cubic-bezier(0.4, 0, 1, 1) both vt-fade-out;
+}
+
+::view-transition-new(.page-enter) {
+  animation: var(--page-enter-duration) var(--ease-out-smooth) 60ms both vt-rise-in;
+}
+
+/* Header stays perfectly still; its live snapshot lets the nav underline keep gliding */
+::view-transition-group(site-header) {
+  animation: none;
+  z-index: 100;
+}
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+
+@keyframes vt-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Small in-page reveals (e.g. mobile menu) */
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+.animate-page-enter {
+  animation: pageEnter 200ms var(--ease-out-smooth);
+}
+
+/* Blur behind near-white cards is invisible but expensive to repaint during transitions */
+.page-transition-shell [class*="backdrop-blur"]:not(.fixed) {
+  backdrop-filter: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+  .animate-page-enter,
+  .nav-indicator {
+    animation: none;
+    transition: none !important;
+  }
 }
 
 /* Ambient mesh background reproducing the soft rose & lilac aura from the UniLend Web design */
@@ -67,7 +151,6 @@ body {
     radial-gradient(at 85% 35%, rgba(243, 238, 255, 0.7) 0px, transparent 50%),
     radial-gradient(at 5% 15%, rgba(248, 249, 255, 0.8) 0px, transparent 40%),
     radial-gradient(at 50% 90%, rgba(253, 242, 248, 0.4) 0px, transparent 50%);
-  background-attachment: fixed;
   font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-weight: 400; /* Inter Regular */
   font-size: 15px; /* 14-16 px */

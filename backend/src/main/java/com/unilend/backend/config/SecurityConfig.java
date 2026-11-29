@@ -67,6 +67,8 @@ public class SecurityConfig {
                                 "/api/items", "/api/items/*",
                                 "/items", "/items/*",
                                 "/api/items/*/booked-dates", "/items/*/booked-dates",
+                                "/api/items/*/reviews", "/items/*/reviews",
+                                "/api/items/*/reviews/summary", "/items/*/reviews/summary",
                                 "/api/users/*", "/users/*", "/api/users/*/reviews", "/users/*/reviews").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex

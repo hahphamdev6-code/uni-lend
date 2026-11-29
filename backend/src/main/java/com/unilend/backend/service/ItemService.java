@@ -61,6 +61,15 @@ public class ItemService {
         Item item = Item.builder()
                 .title(req.title().trim())
                 .description(req.description())
+                .brand(trimOrNull(req.brand()))
+                .condition(trimOrNull(req.condition()))
+                .location(trimOrNull(req.location()))
+                .handoverMethod(trimOrNull(req.handoverMethod()))
+                .handoverInstructions(trimOrNull(req.handoverInstructions()))
+                .pricePerDay(req.pricePerDay())
+                .securityDeposit(req.securityDeposit())
+                .minRentalDays(req.minRentalDays())
+                .maxRentalDays(req.maxRentalDays())
                 .owner(owner)
                 .category(resolveCategory(req.categoryId()))
                 .status(ItemStatus.AVAILABLE)
@@ -75,6 +84,15 @@ public class ItemService {
 
         item.setTitle(req.title().trim());
         item.setDescription(req.description());
+        if (req.brand() != null) item.setBrand(trimOrNull(req.brand()));
+        if (req.condition() != null) item.setCondition(trimOrNull(req.condition()));
+        if (req.location() != null) item.setLocation(trimOrNull(req.location()));
+        if (req.handoverMethod() != null) item.setHandoverMethod(trimOrNull(req.handoverMethod()));
+        if (req.handoverInstructions() != null) item.setHandoverInstructions(trimOrNull(req.handoverInstructions()));
+        if (req.pricePerDay() != null) item.setPricePerDay(req.pricePerDay());
+        if (req.securityDeposit() != null) item.setSecurityDeposit(req.securityDeposit());
+        if (req.minRentalDays() != null) item.setMinRentalDays(req.minRentalDays());
+        if (req.maxRentalDays() != null) item.setMaxRentalDays(req.maxRentalDays());
         item.setCategory(resolveCategory(req.categoryId()));
 
         if (req.status() != null && req.status() != item.getStatus()) {
@@ -258,5 +276,11 @@ public class ItemService {
         if (!item.getOwner().getId().equals(me.getId())) {
             throw new BusinessException(ErrorCode.FORBIDDEN, "Chỉ chủ đồ mới được thực hiện thao tác này");
         }
+    }
+
+    private String trimOrNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

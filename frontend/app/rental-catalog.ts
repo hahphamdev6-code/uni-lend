@@ -224,6 +224,12 @@ export const SYSTEM_USERS: SystemUser[] = [
   },
 ];
 
+export function buildAvatarDataUri(name?: string | null): string {
+  const initials = getInitials(name);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" rx="64" fill="#0f172a"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-family="Inter,Arial,sans-serif" font-size="44" font-weight="700">${initials}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export function getSystemUser(identifier?: {
   id?: number | null;
   fullName?: string | null;
@@ -251,6 +257,26 @@ export function getSystemUser(identifier?: {
         cleanName.includes(u.fullName.toLowerCase())
     );
     if (byName) return byName;
+  }
+
+  if (identifier.id || identifier.fullName || identifier.email) {
+    const safeName = identifier.fullName?.trim() || "Thành viên UniLend";
+    const safeId = identifier.id && Number(identifier.id) > 0 ? Number(identifier.id) : 0;
+    return {
+      id: safeId,
+      fullName: safeName,
+      shortName: safeName.split(/\s+/)[0] || safeName,
+      email: identifier.email?.trim() || "",
+      phone: "",
+      university: "Thành viên cộng đồng UniLend",
+      department: "Sinh viên đã xác thực",
+      avatar: buildAvatarDataUri(safeName),
+      rating: 5.0,
+      reviews: 0,
+      memberSince: "Thành viên UniLend",
+      responseTime: "15 phút",
+      bio: "",
+    };
   }
 
   return SYSTEM_USERS[0];
@@ -361,7 +387,7 @@ export function getSystemUserWithOverrides(identifier?: {
   return {
     ...base,
     bio: normalizeHanoiLocation(
-      userOverride?.bio ?? base.bio ?? DEFAULT_USER_BIOS[base.id] ?? DEFAULT_USER_BIOS[1]
+      userOverride?.bio ?? base.bio ?? DEFAULT_USER_BIOS[base.id] ?? ""
     ),
     ...(userOverride
       ? {
@@ -407,6 +433,8 @@ export type RentalListingItem = {
   weeklyPrice?: number;
   securityDeposit?: number;
   insuredUpTo?: number;
+  minRentalDays?: number;
+  maxRentalDays?: number;
   status?: "AVAILABLE" | "LENT_OUT" | "UNAVAILABLE";
   ownerId: number;
   ownerName: string;
@@ -1859,8 +1887,232 @@ export function applyOwnerProfileOverrideToItem(item: RentalListingItem): Rental
   };
 }
 
-export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): RentalListingItem[] {
-  const deletedIds = new Set(getDeletedListingIds());
+export function calculateRentalDays(
+  borrowFrom?: string | null,
+  dueDate?: string | null,
+  fallback = 1
+): number {
+  if (!borrowFrom || !dueDate) return fallback;
+  const start = new Date(`${borrowFrom}T00:00:00`);
+  const end = new Date(`${dueDate}T00:00:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return fallback;
+  const diffDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+  return Math.max(1, diffDays);
+}
+
+function normalizeCondition(raw?: string | null): ItemCondition {
+  if (raw === "Fair" || raw === "fair") return "Fair";
+  if (raw === "Good" || raw === "good") return "Good";
+  return "Like New";
+}
+
+function normalizeHandoverMethod(raw?: string | null): HandoverMethod {
+  if (raw === "meetup" || raw === "delivery" || raw === "locker") return raw;
+  return "locker";
+}
+
+export type CatalogMergeOptions = {
+  ignoreLocalStorage?: boolean;
+};
+
+export function mapBackendItemToRentalListing(
+  dbItem: Item,
+  options?: CatalogMergeOptions
+): RentalListingItem {
+  const customListings = options?.ignoreLocalStorage ? [] : getCustomListings();
+  const baseCatalog = [...customListings, ...RENTAL_ITEMS];
+  const existingMatch = baseCatalog.find(
+    (catItem) => catItem.title.toLowerCase() === dbItem.title.toLowerCase()
+  );
+
+  const resolvedOwner = getSystemUser({
+    id: dbItem.owner?.id ?? existingMatch?.ownerId,
+    fullName: dbItem.owner?.fullName ?? existingMatch?.ownerName,
+    email: dbItem.owner?.email ?? existingMatch?.ownerEmail,
+  });
+
+  const rawDbImages =
+    dbItem.images && dbItem.images.length > 0
+      ? dbItem.images.map((img) => img.imageUrl)
+      : (dbItem.imageUrls ?? []);
+  const resolvedDbGallery = rawDbImages
+    .map((url) => resolveImageUrl(url))
+    .filter((url): url is string => Boolean(url))
+    .map((src) => ({ src, alt: dbItem.title }));
+  const validDbImage = resolvedDbGallery[0]?.src;
+
+  const finalize = (mapped: RentalListingItem) =>
+    options?.ignoreLocalStorage ? mapped : applyOwnerProfileOverrideToItem(mapped);
+
+  const mappedCategoryFromDb =
+    dbItem.category?.id ? CATEGORY_ID_TO_TAB[dbItem.category.id] : undefined;
+
+  if (existingMatch) {
+    const isSameOwner =
+      !dbItem.owner?.id || dbItem.owner.id === existingMatch.ownerId;
+    const pricePerDay =
+      typeof dbItem.pricePerDay === "number" && dbItem.pricePerDay > 0
+        ? dbItem.pricePerDay
+        : existingMatch.pricePerDay;
+    const securityDeposit =
+      typeof dbItem.securityDeposit === "number" && dbItem.securityDeposit >= 0
+        ? dbItem.securityDeposit
+        : existingMatch.securityDeposit;
+    const condition = dbItem.condition
+      ? normalizeCondition(dbItem.condition)
+      : existingMatch.condition;
+    const handoverMethod = dbItem.handoverMethod
+      ? normalizeHandoverMethod(dbItem.handoverMethod)
+      : existingMatch.handoverMethod;
+    const ownerName =
+      dbItem.owner?.fullName ||
+      (isSameOwner ? existingMatch.ownerName : resolvedOwner.fullName);
+    return finalize({
+      ...existingMatch,
+      dbId: dbItem.id,
+      categoryId: dbItem.category?.id ?? existingMatch.categoryId,
+      category: mappedCategoryFromDb ?? existingMatch.category,
+      categoryLabel:
+        dbItem.category?.name?.toUpperCase() || existingMatch.categoryLabel,
+      title: dbItem.title || existingMatch.title,
+      summary: dbItem.description || existingMatch.summary,
+      brand: dbItem.brand || existingMatch.brand,
+      condition,
+      location: dbItem.location || existingMatch.location,
+      pickupArea: dbItem.location || existingMatch.pickupArea,
+      handoverMethod,
+      handoverInstructions:
+        dbItem.handoverInstructions || existingMatch.handoverInstructions,
+      pricePerDay,
+      weeklyPrice: Math.round(pricePerDay * 7 * 0.85),
+      securityDeposit,
+      minRentalDays: dbItem.minRentalDays ?? existingMatch.minRentalDays,
+      maxRentalDays: dbItem.maxRentalDays ?? existingMatch.maxRentalDays,
+      status: dbItem.status,
+      ownerId: dbItem.owner?.id ?? existingMatch.ownerId ?? resolvedOwner.id,
+      ownerName,
+      ownerEmail:
+        dbItem.owner?.email ||
+        (isSameOwner ? existingMatch.ownerEmail : resolvedOwner.email),
+      ownerAvatar:
+        resolveImageUrl(dbItem.owner?.avatarUrl) ||
+        (isSameOwner ? existingMatch.ownerAvatar : undefined) ||
+        (dbItem.owner?.id && dbItem.owner.id === resolvedOwner.id
+          ? resolvedOwner.avatar
+          : buildAvatarDataUri(ownerName)),
+      ownerUniversity: normalizeHanoiLocation(
+        dbItem.owner?.university ||
+          (isSameOwner ? existingMatch.ownerUniversity : resolvedOwner.university)
+      ),
+      image: validDbImage || existingMatch.image || RENTAL_ITEMS[0].image,
+      gallery:
+        resolvedDbGallery.length > 0
+          ? resolvedDbGallery
+          : existingMatch.gallery,
+    });
+  }
+
+  const mappedCategory = mappedCategoryFromDb ?? "Electronics";
+
+  const primaryImg =
+    validDbImage ||
+    "https://lh3.googleusercontent.com/aida-public/AB6AXuBWffoVML51oMjL45kqmOohGZMZtoCInlOxgIVhi9OuRTxSxf-uRQJ3PB2FHG_G_qMjh8JROfD50OmtTG0vWfjWj9U5niYu5IFaQn_W-tsquX6IC3coC3B1oz--sBIa374Am4ScZIo0vpMwpxU2NCsIcdmE6eMqKwKdAiXRNdBDgZR9zGtisQPNZ1WR7gld4mL-6V-nrLAiNyZ1AFO7n7Ug8ong7xaxJ08worsG6lif";
+
+  const pricePerDay =
+    typeof dbItem.pricePerDay === "number" && dbItem.pricePerDay > 0
+      ? dbItem.pricePerDay
+      : 90000;
+  const securityDeposit =
+    typeof dbItem.securityDeposit === "number" && dbItem.securityDeposit >= 0
+      ? dbItem.securityDeposit
+      : 600000;
+  const condition = normalizeCondition(dbItem.condition);
+  const handoverMethod = normalizeHandoverMethod(dbItem.handoverMethod);
+  const location = dbItem.location?.trim() || "Bách Khoa, Hai Bà Trưng, Hà Nội";
+  const ownerName = dbItem.owner?.fullName || resolvedOwner.fullName;
+
+  return finalize({
+    id: String(dbItem.id),
+    dbId: dbItem.id,
+    categoryId: dbItem.category?.id ?? 1,
+    brand: dbItem.brand?.trim() || "UniLend Verified",
+    title: dbItem.title,
+    category: mappedCategory,
+    categoryLabel: dbItem.category?.name?.toUpperCase() || "THIẾT BỊ XÁC THỰC",
+    condition,
+    conditionScore: `${CONDITION_LABELS_VI[condition]} (Đã kiểm định)`,
+    rating: resolvedOwner.rating,
+    reviews: resolvedOwner.reviews,
+    location,
+    distance: "1.5 km",
+    pickupArea: location,
+    handoverMethod,
+    handoverInstructions:
+      dbItem.handoverInstructions?.trim() ||
+      `Nhận tại ${location} hoặc hẹn gặp trực tiếp tại khuôn viên trường.`,
+    pricePerDay,
+    weeklyPrice: Math.round(pricePerDay * 7 * 0.85),
+    securityDeposit,
+    insuredUpTo: 15000000,
+    minRentalDays: dbItem.minRentalDays ?? undefined,
+    maxRentalDays: dbItem.maxRentalDays ?? undefined,
+    status: dbItem.status,
+    ownerId: dbItem.owner?.id ?? resolvedOwner.id,
+    ownerName,
+    ownerEmail: dbItem.owner?.email || resolvedOwner.email,
+    ownerAvatar:
+      resolveImageUrl(dbItem.owner?.avatarUrl) ||
+      (dbItem.owner?.id && dbItem.owner.id === resolvedOwner.id
+        ? resolvedOwner.avatar
+        : buildAvatarDataUri(ownerName)),
+    ownerUniversity: normalizeHanoiLocation(
+      dbItem.owner?.university || resolvedOwner.university
+    ),
+    ownerRating: resolvedOwner.rating,
+    ownerReviews: resolvedOwner.reviews,
+    ownerResponseTime: resolvedOwner.responseTime,
+    image: primaryImg,
+    alt: dbItem.title,
+    gallery:
+      resolvedDbGallery.length > 0
+        ? resolvedDbGallery
+        : [{ src: primaryImg, alt: dbItem.title }],
+    summary:
+      dbItem.description ||
+      "Thiết bị chính hãng đã qua kiểm định chất lượng tại trạm UniLend Campus Hub.",
+    includedInKit: [
+      dbItem.title,
+      "Bộ phụ kiện & cáp sạc tiêu chuẩn đi kèm",
+      "Túi/hộp bảo vệ chống sốc chuyên dụng",
+    ],
+    specifications: [
+      { label: "Mã thiết bị DB", value: `#UL-ITEM-${dbItem.id}` },
+      { label: "Thương hiệu", value: dbItem.brand?.trim() || "UniLend Verified" },
+      { label: "Danh mục", value: dbItem.category?.name || "Thiết bị công nghệ" },
+      {
+        label: "Trạng thái kho",
+        value:
+          dbItem.status === "AVAILABLE"
+            ? "Sẵn sàng cho thuê"
+            : dbItem.status === "UNAVAILABLE"
+              ? "Tạm ngưng cho thuê"
+              : "Đang cho mượn",
+      },
+      {
+        label: "Chủ sở hữu",
+        value: ownerName,
+      },
+    ],
+    keywords: [dbItem.title, dbItem.brand || "", dbItem.category?.name || "UniLend"].filter(Boolean),
+  });
+}
+
+export function mergeBackendItemsWithCatalog(
+  backendItems?: Item[] | null,
+  options?: CatalogMergeOptions
+): RentalListingItem[] {
+  const ignoreLocal = Boolean(options?.ignoreLocalStorage);
+  const deletedIds = new Set(ignoreLocal ? [] : getDeletedListingIds());
   const isDeleted = (item: { id: string; dbId?: number }) => {
     return (
       deletedIds.has(item.id) ||
@@ -1868,133 +2120,32 @@ export function mergeBackendItemsWithCatalog(backendItems?: Item[] | null): Rent
     );
   };
 
-  const customListings = getCustomListings().filter((i) => !isDeleted(i));
+  const finalize = (list: RentalListingItem[]) =>
+    ignoreLocal ? list : list.map(applyOwnerProfileOverrideToItem);
+
+  if (Array.isArray(backendItems)) {
+    // Backend (Aiven Cloud) is the single source of truth when online
+    return finalize(
+      backendItems
+        .filter((dbItem) => ignoreLocal || !deletedIds.has(String(dbItem.id)))
+        .map((dbItem) => mapBackendItemToRentalListing(dbItem, options))
+    );
+  }
+
+  // Offline fallback ONLY when backendItems is null/undefined
+  const customListings = ignoreLocal
+    ? []
+    : getCustomListings().filter((i) => !isDeleted(i));
   const baseCatalog = [
     ...customListings,
     ...RENTAL_ITEMS.filter((i) => !isDeleted(i)),
   ];
-
-  if (!backendItems || backendItems.length === 0) {
-    return baseCatalog.map(applyOwnerProfileOverrideToItem);
-  }
-
-  const activeBackendItems = backendItems.filter(
-    (dbItem) => !deletedIds.has(String(dbItem.id))
-  );
-
-  const matchedCatalogIds = new Set<string>();
-  const syncedFromDb: RentalListingItem[] = activeBackendItems.map((dbItem) => {
-    const existingMatch = baseCatalog.find(
-      (catItem) =>
-        catItem.dbId === dbItem.id ||
-        catItem.id === String(dbItem.id) ||
-        catItem.title.toLowerCase() === dbItem.title.toLowerCase()
-    );
-
-    const resolvedOwner = getSystemUser({
-      id: dbItem.owner?.id ?? existingMatch?.ownerId,
-      fullName: dbItem.owner?.fullName ?? existingMatch?.ownerName,
-      email: dbItem.owner?.email ?? existingMatch?.ownerEmail,
-    });
-
-    const dbImageCandidate = dbItem.images?.[0]?.imageUrl ?? dbItem.imageUrls?.[0];
-    const validDbImage = resolveImageUrl(dbImageCandidate) ?? undefined;
-
-    if (existingMatch) {
-      matchedCatalogIds.add(existingMatch.id);
-      return {
-        ...existingMatch,
-        dbId: dbItem.id,
-        title: dbItem.title || existingMatch.title,
-        summary: dbItem.description || existingMatch.summary,
-        status: dbItem.status,
-        ownerId: dbItem.owner?.id ?? existingMatch.ownerId ?? resolvedOwner.id,
-        ownerName: dbItem.owner?.fullName || existingMatch.ownerName || resolvedOwner.fullName,
-        ownerEmail: dbItem.owner?.email || existingMatch.ownerEmail || resolvedOwner.email,
-        ownerAvatar:
-          resolveImageUrl(dbItem.owner?.avatarUrl) ||
-          existingMatch.ownerAvatar ||
-          resolvedOwner.avatar,
-        ownerUniversity: normalizeHanoiLocation(
-          dbItem.owner?.university || existingMatch.ownerUniversity || resolvedOwner.university
-        ),
-        image: existingMatch.image || validDbImage || RENTAL_ITEMS[0].image,
-      };
-    }
-
-    const mappedCategory =
-      (dbItem.category?.id ? CATEGORY_ID_TO_TAB[dbItem.category.id] : undefined) ??
-      "Electronics";
-
-    const primaryImg =
-      validDbImage ||
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuBWffoVML51oMjL45kqmOohGZMZtoCInlOxgIVhi9OuRTxSxf-uRQJ3PB2FHG_G_qMjh8JROfD50OmtTG0vWfjWj9U5niYu5IFaQn_W-tsquX6IC3coC3B1oz--sBIa374Am4ScZIo0vpMwpxU2NCsIcdmE6eMqKwKdAiXRNdBDgZR9zGtisQPNZ1WR7gld4mL-6V-nrLAiNyZ1AFO7n7Ug8ong7xaxJ08worsG6lif";
-
-    return {
-      id: String(dbItem.id),
-      dbId: dbItem.id,
-      categoryId: dbItem.category?.id ?? 1,
-      brand: "UniLend Verified",
-      title: dbItem.title,
-      category: mappedCategory,
-      categoryLabel: dbItem.category?.name?.toUpperCase() || "THIẾT BỊ XÁC THỰC",
-      condition: "Like New",
-      conditionScore: "Như mới (Đã kiểm định)",
-      rating: resolvedOwner.rating,
-      reviews: 12,
-      location: "Bách Khoa, Hai Bà Trưng, Hà Nội",
-      distance: "1.5 km",
-      pickupArea: "Smart Locker #A04 - Cổng Parabol ĐH Bách Khoa Hà Nội",
-      handoverMethod: "locker",
-      handoverInstructions: "Nhận tại Smart Locker #A04 ĐH Bách Khoa Hà Nội hoặc gặp mặt trực tiếp tại khuôn viên trường.",
-      pricePerDay: 90000,
-      weeklyPrice: 480000,
-      securityDeposit: 600000,
-      insuredUpTo: 15000000,
-      status: dbItem.status,
-      ownerId: dbItem.owner?.id ?? resolvedOwner.id,
-      ownerName: dbItem.owner?.fullName || resolvedOwner.fullName,
-      ownerEmail: dbItem.owner?.email || resolvedOwner.email,
-      ownerAvatar:
-        resolveImageUrl(dbItem.owner?.avatarUrl) ||
-        resolvedOwner.avatar,
-      ownerUniversity: normalizeHanoiLocation(dbItem.owner?.university || resolvedOwner.university),
-      ownerRating: resolvedOwner.rating,
-      ownerReviews: resolvedOwner.reviews,
-      ownerResponseTime: resolvedOwner.responseTime,
-      image: primaryImg,
-      alt: dbItem.title,
-      gallery: [{ src: primaryImg, alt: dbItem.title }],
-      summary:
-        dbItem.description ||
-        "Thiết bị chính hãng đã qua kiểm định chất lượng tại trạm UniLend Campus Hub.",
-      includedInKit: [
-        dbItem.title,
-        "Bộ phụ kiện & cáp sạc tiêu chuẩn đi kèm",
-        "Túi/hộp bảo vệ chống sốc chuyên dụng",
-      ],
-      specifications: [
-        { label: "Mã thiết bị DB", value: `#UL-ITEM-${dbItem.id}` },
-        { label: "Danh mục", value: dbItem.category?.name || "Thiết bị công nghệ" },
-        {
-          label: "Trạng thái kho",
-          value: dbItem.status === "AVAILABLE" ? "Sẵn sàng cho thuê" : "Đang cho mượn",
-        },
-        { label: "Chủ sở hữu", value: dbItem.owner?.fullName || resolvedOwner.fullName },
-      ],
-      keywords: [dbItem.title, dbItem.category?.name || "UniLend"],
-    };
-  });
-
-  const remainingCatalog = baseCatalog.filter(
-    (item) => !matchedCatalogIds.has(item.id) && !isDeleted(item)
-  );
-  return [...syncedFromDb, ...remainingCatalog]
-    .filter((item) => !isDeleted(item))
-    .map(applyOwnerProfileOverrideToItem);
+  return finalize(baseCatalog);
 }
 
-export function getRentalItemById(id?: string | null): RentalListingItem {
+export function findRentalItemById(id?: string | null): RentalListingItem | null {
+  if (!id) return null;
+
   const deletedIds = new Set(getDeletedListingIds());
   const isDeleted = (item: { id: string; dbId?: number }) => {
     return (
@@ -2007,7 +2158,6 @@ export function getRentalItemById(id?: string | null): RentalListingItem {
     ...getCustomListings().filter((i) => !isDeleted(i)),
     ...RENTAL_ITEMS.filter((i) => !isDeleted(i)),
   ];
-  if (!id) return allItems[0] || RENTAL_ITEMS[0];
 
   const cleanId = decodeURIComponent(id).trim();
   const numId = Number(cleanId);
@@ -2018,5 +2168,9 @@ export function getRentalItemById(id?: string | null): RentalListingItem {
       (!Number.isNaN(numId) && numId > 0 && item.dbId === numId)
   );
 
-  return applyOwnerProfileOverrideToItem(found ?? allItems[0]);
+  return found ? applyOwnerProfileOverrideToItem(found) : null;
+}
+
+export function getRentalItemById(id?: string | null): RentalListingItem {
+  return findRentalItemById(id) ?? RENTAL_ITEMS[0];
 }

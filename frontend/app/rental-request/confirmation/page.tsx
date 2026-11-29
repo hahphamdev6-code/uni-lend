@@ -1,14 +1,16 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AppHeader } from "../../app-header";
+import { itemService } from "../../../lib/api/itemService";
 import {
+  findRentalItemById,
   formatVnd,
-  getRentalItemById,
   HANDOVER_LABELS_VI,
   type HandoverMethod,
+  mapBackendItemToRentalListing,
+  RENTAL_ITEMS,
   type RentalListingItem,
 } from "../../rental-catalog";
 
@@ -19,7 +21,31 @@ function RentalConfirmationContent() {
   const rawMode = searchParams.get("mode");
   const referenceId = searchParams.get("ref") || "#UL-849204";
 
-  const item: RentalListingItem = useMemo(() => getRentalItemById(itemId), [itemId]);
+  const catalogItem = useMemo(() => findRentalItemById(itemId), [itemId]);
+  const [liveItem, setLiveItem] = useState<RentalListingItem | null>(null);
+  const numericItemId = catalogItem?.dbId ?? Number(itemId);
+  const hasNumericItemId = Number.isFinite(numericItemId) && numericItemId > 0;
+  const [isLoadingItem, setIsLoadingItem] = useState<boolean>(hasNumericItemId);
+  const item: RentalListingItem = liveItem ?? catalogItem ?? RENTAL_ITEMS[0];
+
+  useEffect(() => {
+    if (!hasNumericItemId) return;
+    let active = true;
+    itemService
+      .getById(numericItemId)
+      .then((dbItem) => {
+        if (active && dbItem?.title) {
+          setLiveItem(mapBackendItemToRentalListing(dbItem));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingItem(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasNumericItemId, numericItemId]);
   const deliveryMode: HandoverMethod =
     rawMode === "delivery" || rawMode === "courier"
       ? "delivery"
@@ -35,10 +61,25 @@ function RentalConfirmationContent() {
   const [messageSent, setMessageSent] = useState(false);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
 
-  // Dates calculation based on Oct 24, 2025
-  const pickupDateObj = new Date("2025-10-24T00:00:00");
+  // Dates calculation from query param (defaulting to today)
+  const rawStart = searchParams.get("start");
+  const pickupDateObj = useMemo(() => {
+    if (rawStart && /^\d{4}-\d{2}-\d{2}$/.test(rawStart)) {
+      const parsed = new Date(`${rawStart}T00:00:00`);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+    return new Date();
+  }, [rawStart]);
   const returnDateObj = new Date(pickupDateObj);
   returnDateObj.setDate(returnDateObj.getDate() + rentalDays);
+  const submittedTimeLabel = useMemo(
+    () =>
+      `Hôm nay, ${new Date().toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`,
+    []
+  );
 
   const datesFormatted = `${pickupDateObj.toLocaleDateString("vi-VN", {
     day: "2-digit",
@@ -64,11 +105,16 @@ function RentalConfirmationContent() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
-    <div className="bg-[#fafafd] text-on-surface font-sans antialiased min-h-screen flex flex-col relative selection:bg-rose-100 selection:text-black">
-      {/* Synchronized Header */}
-      <AppHeader />
+  if (isLoadingItem) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#fafafd]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
 
+  return (
+    <div className="bg-[#fafafd] text-on-surface font-sans antialiased flex-1 flex flex-col relative selection:bg-rose-100 selection:text-black">
       {/* Main Content Canvas */}
       <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 sm:px-6 py-12 md:py-16">
         <div className="w-full max-w-[700px] mx-auto space-y-6">
@@ -139,7 +185,7 @@ function RentalConfirmationContent() {
                   </div>
                   <div className="space-y-0.5">
                     <p className="text-label-lg font-semibold text-primary">Đã gửi yêu cầu</p>
-                    <p className="text-body-sm text-on-surface-variant">Hôm nay, 14:45</p>
+                    <p className="text-body-sm text-on-surface-variant">{submittedTimeLabel}</p>
                   </div>
                 </div>
 
@@ -328,7 +374,7 @@ function RentalConfirmationContent() {
           {/* Quick Guidance & Help Footnote */}
           <div className="text-center text-body-sm text-on-surface-variant">
             <span>Cần hỗ trợ gấp? Truy cập </span>
-            <Link className="text-primary font-medium hover:underline" href="/#help">
+            <Link className="text-primary font-medium hover:underline" href="/policies#safety">
               Trung tâm trợ giúp &amp; An toàn
             </Link>
             <span> hoặc tra cứu mã đơn {referenceId}.</span>
@@ -346,7 +392,7 @@ function RentalConfirmationContent() {
                   <Link href={`/users/${item.ownerId}`} className="w-full h-full block" title={`Xem hồ sơ ${item.ownerName}`}><img src={item.ownerAvatar} alt={item.ownerName} className="w-full h-full object-cover" /></Link>
                 </div>
                 <div>
-                  <h4 className="font-bold text-primary">Nhắn tin cho {item.ownerName}</h4>
+                  <h4 className="font-bold text-primary">Liên hệ {item.ownerName}</h4>
                   <p className="text-xs text-outline">{item.ownerUniversity} • Mã tham chiếu: {referenceId}</p>
                 </div>
               </div>
@@ -364,13 +410,31 @@ function RentalConfirmationContent() {
 
             <div className="py-4">
               {messageSent ? (
-                <div className="p-4 rounded-xl bg-emerald-50 text-emerald-900 text-sm">
-                  ✓ Tin nhắn đã được gửi! {item.ownerName} đã nhận được thông báo tức thì.
+                <div className="p-4 rounded-xl bg-surface-container-low text-on-surface text-sm space-y-3">
+                  <p>
+                    Chat trực tiếp trong ứng dụng đang phát triển. Bạn có thể gửi email trực tiếp hoặc xem hồ sơ chủ thiết bị:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {item.ownerEmail && (
+                      <a
+                        href={`mailto:${item.ownerEmail}?subject=${encodeURIComponent(`[UniLend] Trao đổi đơn ${referenceId} - ${item.title}`)}&body=${encodeURIComponent(messageText)}`}
+                        className="px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-neutral-800"
+                      >
+                        Mở Email gửi ngay
+                      </a>
+                    )}
+                    <Link
+                      href={`/users/${item.ownerId}`}
+                      className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-semibold text-primary hover:bg-white"
+                    >
+                      Xem hồ sơ chủ máy
+                    </Link>
+                  </div>
                 </div>
               ) : (
                 <>
                   <label className="block text-xs font-semibold text-outline uppercase tracking-wider mb-2">
-                    Nội dung tin nhắn / Trao đổi nhận đồ
+                    Nội dung trao đổi nhận đồ
                   </label>
                   <textarea
                     rows={4}
@@ -379,6 +443,11 @@ function RentalConfirmationContent() {
                     placeholder={`Chào ${item.ownerName}, mình muốn hỏi về giờ nhận máy tại Smart Locker...`}
                     className="w-full p-3 rounded-xl border border-outline-variant text-sm focus:border-black focus:ring-1 focus:ring-black"
                   />
+                  {item.ownerEmail && (
+                    <p className="text-[11px] text-outline mt-1.5">
+                      Email chủ thiết bị: <span className="font-medium text-on-surface">{item.ownerEmail}</span>
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -404,7 +473,7 @@ function RentalConfirmationContent() {
                   }}
                   className="px-5 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800 cursor-pointer"
                 >
-                  Gửi tin nhắn
+                  Chuẩn bị liên hệ
                 </button>
               )}
             </div>
@@ -484,21 +553,18 @@ function RentalConfirmationContent() {
           <div className="flex items-center gap-3">
             <span className="text-title-md font-bold text-primary">UNILEND.™</span>
             <span className="text-body-sm text-on-surface-variant">
-              © 2025 UniLend Inc. Bảo lưu mọi quyền.
+              © 2026 UniLend Inc. Bảo lưu mọi quyền.
             </span>
           </div>
           <nav className="flex flex-wrap items-center gap-6 text-label-md text-on-surface-variant">
-            <Link className="hover:text-primary transition-colors duration-150" href="/#privacy">
+            <Link className="hover:text-primary transition-colors duration-150" href="/policies#privacy">
               Chính sách bảo mật
             </Link>
-            <Link className="hover:text-primary transition-colors duration-150" href="/#terms">
+            <Link className="hover:text-primary transition-colors duration-150" href="/policies#terms">
               Điều khoản dịch vụ
             </Link>
-            <Link className="hover:text-primary transition-colors duration-150" href="/#security">
-              Bảo mật hệ thống
-            </Link>
-            <Link className="hover:text-primary transition-colors duration-150" href="/#cookies">
-              Tùy chọn Cookie
+            <Link className="hover:text-primary transition-colors duration-150" href="/policies#safety">
+              An toàn &amp; Bảo hiểm
             </Link>
           </nav>
         </div>

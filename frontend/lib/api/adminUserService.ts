@@ -6,13 +6,16 @@ export interface AdminUser {
   id: number;
   fullName: string;
   email: string;
+  university?: string | null;
   roles: string[];
   enabled: boolean;
+  emailVerified?: boolean;
   createdAt: string;
 }
 
 export interface AdminUserSearchParams {
   keyword?: string;
+  enabled?: boolean;
   page?: number;
   size?: number;
 }
@@ -23,7 +26,7 @@ export const adminUserService = {
     config?: Pick<AxiosRequestConfig, "signal">,
   ): Promise<PageResponse<AdminUser>> {
     const response = await apiClient.get<ApiResponse<PageResponse<AdminUser>>>(
-      "/admin/users",
+      "/api/admin/users",
       { ...config, params },
     );
     return response.data.data;
@@ -31,7 +34,7 @@ export const adminUserService = {
 
   async setEnabled(id: number, enabled: boolean): Promise<AdminUser> {
     const response = await apiClient.patch<ApiResponse<AdminUser>>(
-      `/admin/users/${id}/${enabled ? "unlock" : "lock"}`,
+      `/api/admin/users/${id}/${enabled ? "unlock" : "lock"}`,
     );
     return response.data.data;
   },

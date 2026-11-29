@@ -2,14 +2,19 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AppHeader } from "../app-header";
+import { useAuth } from "../auth-context";
+import { getAuthToken } from "../../lib/api/apiClient";
+import { loanIssueService } from "../../lib/api/loanIssueService";
 import { loanService } from "../../lib/api/loanService";
+import { LoanIssueModal, LoanReviewModal } from "../../components/loan-action-modals";
 import {
+  calculateRentalDays,
+  findRentalItemById,
   formatVnd,
   getCustomLoanRecords,
-  getRentalItemById,
   getSystemUser,
   RENTAL_ITEMS,
+  resolveImageUrl,
   updateCustomLoanStatus,
 } from "../rental-catalog";
 
@@ -24,11 +29,16 @@ type RentalStatus =
 
 type RentalOrder = {
   id: string;
+  dbLoanId?: number;
+  hasReviewed?: boolean;
+  canReview?: boolean;
   itemId?: string;
   itemTitle: string;
   category: string;
   itemImage: string;
+  lenderId?: number;
   lenderName: string;
+  lenderEmail?: string;
   lenderAvatar: string;
   lenderUniversity?: string;
   lenderRating: number;
@@ -44,249 +54,188 @@ type RentalOrder = {
   trackingNote?: string;
 };
 
-const INITIAL_RENTAL_ORDERS: RentalOrder[] = [
-  {
-    id: "#UL-849204",
-    itemId: RENTAL_ITEMS[0].id,
-    itemTitle: RENTAL_ITEMS[0].title,
-    category: "Nhiếp ảnh & Máy quay • Bộ máy chuyên nghiệp",
-    itemImage: RENTAL_ITEMS[0].image,
-    lenderName: RENTAL_ITEMS[0].ownerName,
-    lenderAvatar: RENTAL_ITEMS[0].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[0].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[0].ownerRating ?? 4.95,
-    status: "Pending",
-    statusText: "Đang chờ duyệt (Chủ máy đang xem xét)",
-    dates: "24/10 – 27/10/2025",
-    durationText: "Thời gian thuê: 3 ngày",
-    totalCost: 565000,
-    depositStatus: "Đang tạm giữ cọc 1.500.000đ",
-    depositAmount: 1500000,
-    pickupLocation: RENTAL_ITEMS[0].pickupArea ?? RENTAL_ITEMS[0].location,
-    trackingNote: `${RENTAL_ITEMS[0].ownerName} (${RENTAL_ITEMS[0].ownerUniversity}) phản hồi ~10 phút`,
-  },
-  {
-    id: "#UL-782190",
-    itemId: RENTAL_ITEMS[1].id,
-    itemTitle: RENTAL_ITEMS[1].title,
-    category: "Máy tính & Đồ họa • Cấu hình cao cấp",
-    itemImage: RENTAL_ITEMS[1].image,
-    lenderName: RENTAL_ITEMS[1].ownerName,
-    lenderAvatar: RENTAL_ITEMS[1].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[1].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[1].ownerRating ?? 4.95,
-    status: "Active",
-    statusText: "Đang thuê • Còn 3 ngày (Hạn trả: 22/10/2025)",
-    dates: "15/10 – 22/10/2025",
-    durationText: "Đang sử dụng (Ngày 4 / 7)",
-    totalCost: 1190000,
-    depositStatus: "Đã phong tỏa cọc Escrow 2.000.000đ",
-    depositAmount: 2000000,
-    pickupLocation: RENTAL_ITEMS[1].pickupArea ?? RENTAL_ITEMS[1].location,
-    trackingNote: "Hạn trả trước 18:00 ngày 22/10",
-  },
-  {
-    id: "#UL-651029",
-    itemId: RENTAL_ITEMS[2].id,
-    itemTitle: RENTAL_ITEMS[2].title,
-    category: "Công cụ & Kỹ thuật • Bộ máy chính hãng",
-    itemImage: RENTAL_ITEMS[2].image,
-    lenderName: RENTAL_ITEMS[2].ownerName,
-    lenderAvatar: RENTAL_ITEMS[2].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[2].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[2].ownerRating ?? 4.88,
-    status: "Confirmed",
-    statusText: "Đã xác nhận • Đã lên lịch nhận đồ",
-    dates: "21/10/2025 • 10:00 AM",
-    durationText: "Smart Locker Hub #14 (Hà Nội)",
-    totalCost: 175000,
-    depositStatus: "Đã cọc an toàn 500.000đ",
-    depositAmount: 500000,
-    pickupLocation: RENTAL_ITEMS[2].pickupArea ?? RENTAL_ITEMS[2].location,
-    trackingNote: `Chủ thiết bị: ${RENTAL_ITEMS[2].ownerName} (${RENTAL_ITEMS[2].ownerUniversity})`,
-  },
-  {
-    id: "#UL-491024",
-    itemId: RENTAL_ITEMS[3].id,
-    itemTitle: RENTAL_ITEMS[3].title,
-    category: "Flycam & Drone • Bộ phụ kiện đầy đủ",
-    itemImage: RENTAL_ITEMS[3].image,
-    lenderName: RENTAL_ITEMS[3].ownerName,
-    lenderAvatar: RENTAL_ITEMS[3].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[3].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[3].ownerRating ?? 4.95,
-    status: "Completed",
-    statusText: "Đã hoàn tất (Đã trả 10/10)",
-    dates: "07/10 – 10/10/2025",
-    durationText: "Đã hoàn trả 100% tiền cọc",
-    totalCost: 475000,
-    depositStatus: "Biên lai #REC-9821",
-    depositAmount: 1500000,
-    pickupLocation: RENTAL_ITEMS[3].pickupArea ?? RENTAL_ITEMS[3].location,
-    trackingNote: "Thiết bị được hoàn trả nguyên vẹn",
-  },
-  {
-    id: "#UL-320918",
-    itemId: RENTAL_ITEMS[4].id,
-    itemTitle: RENTAL_ITEMS[4].title,
-    category: "Máy chiếu & Nghe nhìn • 4K HDR",
-    itemImage: RENTAL_ITEMS[4].image,
-    lenderName: RENTAL_ITEMS[4].ownerName,
-    lenderAvatar: RENTAL_ITEMS[4].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[4].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[4].ownerRating ?? 4.89,
-    status: "Cancelled",
-    statusText: "Người thuê đã hủy vào ngày 02/10",
-    dates: "05/10 – 07/10/2025",
-    durationText: "0 ngày thuê",
-    totalCost: 220000,
-    depositStatus: "Đã hoàn tiền về tài khoản gốc",
-    depositAmount: 1000000,
-    pickupLocation: RENTAL_ITEMS[4].pickupArea ?? RENTAL_ITEMS[4].location,
-    trackingNote: "Hủy đơn hợp lệ trong khung thời gian miễn phí",
-  },
-  {
-    id: "#UL-192834",
-    itemId: RENTAL_ITEMS[7].id,
-    itemTitle: RENTAL_ITEMS[7].title,
-    category: "Âm thanh & Sự kiện • Pin tích hợp",
-    itemImage: RENTAL_ITEMS[7].image,
-    lenderName: RENTAL_ITEMS[7].ownerName,
-    lenderAvatar: RENTAL_ITEMS[7].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[7].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[7].ownerRating ?? 4.91,
-    status: "Completed",
-    statusText: "Đã hoàn tất (Đã trả 22/09)",
-    dates: "20/09 – 22/09/2025",
-    durationText: "Đã giải tỏa toàn bộ tiền cọc",
-    totalCost: 225000,
-    depositStatus: "Biên lai #REC-8192",
-    depositAmount: 800000,
-    pickupLocation: RENTAL_ITEMS[7].pickupArea ?? RENTAL_ITEMS[7].location,
-    trackingNote: "Loa và micro được bàn giao an toàn",
-  },
-  {
-    id: "#UL-102948",
-    itemId: RENTAL_ITEMS[5].id,
-    itemTitle: RENTAL_ITEMS[5].title,
-    category: "Gia dụng & Đời sống • Làm sạch bằng tia Laser",
-    itemImage: RENTAL_ITEMS[5].image,
-    lenderName: RENTAL_ITEMS[5].ownerName,
-    lenderAvatar: RENTAL_ITEMS[5].ownerAvatar,
-    lenderUniversity: RENTAL_ITEMS[5].ownerUniversity,
-    lenderRating: RENTAL_ITEMS[5].ownerRating ?? 4.92,
-    status: "Completed",
-    statusText: "Đã hoàn tất (Đã trả 18/08)",
-    dates: "14/08 – 18/08/2025",
-    durationText: "Đã hoàn cọc thành công",
-    totalCost: 305000,
-    depositStatus: "Biên lai #REC-7014",
-    depositAmount: 700000,
-    pickupLocation: RENTAL_ITEMS[5].pickupArea ?? RENTAL_ITEMS[5].location,
-    trackingNote: "Máy hút bụi đã vệ sinh sạch sẽ khi bàn giao",
-  },
-];
-
 function MyRentalsContent() {
-  const [orders, setOrders] = useState<RentalOrder[]>(INITIAL_RENTAL_ORDERS);
+  const { isHydrated, isAuthenticated, user } = useAuth();
+  const [orders, setOrders] = useState<RentalOrder[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
   const [selectedStatus, setSelectedStatus] = useState<RentalStatus>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
   const [selectedOrderForDetails, setSelectedOrderForDetails] = useState<RentalOrder | null>(null);
   const [selectedOrderForMessage, setSelectedOrderForMessage] = useState<RentalOrder | null>(null);
+  const [reviewOrder, setReviewOrder] = useState<RentalOrder | null>(null);
+  const [issueOrder, setIssueOrder] = useState<RentalOrder | null>(null);
+  const [issueCountsByLoan, setIssueCountsByLoan] = useState<Record<number, number>>({});
   const [messageText, setMessageText] = useState("");
   const [messageSent, setMessageSent] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const refreshIssueCounts = async () => {
+    if (!getAuthToken()) return;
+    try {
+      const issuePage = await loanIssueService.listMine({ page: 0, size: 50 });
+      const countsMap: Record<number, number> = {};
+      for (const issue of issuePage?.content ?? []) {
+        if (issue.loanId) {
+          countsMap[issue.loanId] = (countsMap[issue.loanId] ?? 0) + 1;
+        }
+      }
+      setIssueCountsByLoan(countsMap);
+    } catch {
+      // ignore if offline
+    }
+  };
 
   useEffect(() => {
+    if (!isHydrated) return;
+    let active = true;
     async function loadMyLoans() {
-      const localLoans: RentalOrder[] = getCustomLoanRecords().map((rec) => ({
-        id: rec.id,
-        itemId: rec.itemId,
-        itemTitle: rec.itemTitle,
-        category: rec.category,
-        itemImage: rec.itemImage,
-        lenderName: rec.ownerName,
-        lenderAvatar: rec.ownerAvatar,
-        lenderUniversity: rec.ownerUniversity,
-        lenderRating: rec.ownerRating ?? getSystemUser({ id: rec.ownerId }).rating,
-        status: rec.status,
-        statusText:
-          rec.status === "Pending"
-            ? "Đang chờ duyệt (Chủ máy đang xem xét)"
-            : rec.status === "Confirmed"
-            ? "Đã xác nhận • Chờ nhận thiết bị"
-            : rec.status === "Completed"
-            ? "Đã hoàn tất hoàn trả"
-            : rec.status === "Cancelled"
-            ? "Đã hủy bởi người thuê"
-            : "Đang thuê thiết bị",
-        dates: rec.datesLabel || `${rec.borrowFrom} – ${rec.dueDate}`,
-        durationText: `Thời gian thuê: ${rec.rentalDays} ngày`,
-        totalCost: rec.totalCost,
-        depositAmount: rec.depositAmount,
-        depositStatus: `Tạm giữ cọc Escrow ${formatVnd(rec.depositAmount)}`,
-        pickupLocation: rec.pickupLocation,
-        trackingNote: `${rec.ownerName} (${rec.ownerUniversity})`,
-      }));
-
-      try {
-        const res = await loanService.listMine();
-        if (res?.content && res.content.length > 0) {
-          const mapped: RentalOrder[] = res.content.map((loan) => {
-            const matchedCatalog = getRentalItemById(String(loan.item?.id ?? 1));
-            const ownerAccount = loan.owner
-              ? getSystemUser(loan.owner)
-              : getSystemUser({ id: matchedCatalog.ownerId });
-            const ownerName = loan.owner?.fullName || ownerAccount?.fullName || matchedCatalog.ownerName;
-            const ownerAvatar = loan.owner?.avatarUrl || ownerAccount?.avatar || matchedCatalog.ownerAvatar;
-            const ownerUniversity =
-              loan.owner?.university || ownerAccount?.university || matchedCatalog.ownerUniversity;
-            return {
-              id: `#UL-${loan.id}`,
-              itemId: matchedCatalog.id,
-              itemTitle: loan.item?.title || matchedCatalog.title,
-              category: matchedCatalog.categoryLabel ?? matchedCatalog.category,
-              itemImage: matchedCatalog.image,
-              lenderName: ownerName,
-              lenderAvatar: ownerAvatar,
-              lenderUniversity: ownerUniversity,
-              lenderRating: ownerAccount?.rating ?? matchedCatalog.ownerRating ?? 4.95,
-              status:
-                loan.status === "PENDING"
-                  ? "Pending"
-                  : loan.status === "APPROVED"
-                  ? "Confirmed"
-                  : loan.status === "RETURNED"
-                  ? "Completed"
-                  : loan.status === "CANCELLED"
-                  ? "Cancelled"
-                  : "Active",
-              statusText: `Trạng thái DB: ${loan.status}`,
-              dates: `${loan.borrowFrom} – ${loan.dueDate}`,
-              durationText: "Đơn thuê đồng bộ SQL",
-              totalCost: matchedCatalog.pricePerDay * 3,
-              depositAmount: matchedCatalog.securityDeposit ?? 1000000,
-              depositStatus: "Đang giữ trong quỹ Escrow",
-              pickupLocation: matchedCatalog.location,
-              trackingNote: `${ownerName} (${ownerUniversity})`,
-            };
-          });
-          const seen = new Set(mapped.map((m) => m.id));
-          const uniqueLocal = localLoans.filter((l) => !seen.has(l.id));
-          setOrders([...uniqueLocal, ...mapped, ...INITIAL_RENTAL_ORDERS]);
-          return;
+      if (!isAuthenticated || !getAuthToken()) {
+        if (active) {
+          setOrders([]);
+          setIsLoadingOrders(false);
         }
-      } catch {
-        // Fallback to local + default synchronized orders
+        return;
       }
-      if (localLoans.length > 0) {
-        const seen = new Set(localLoans.map((l) => l.id));
-        setOrders([...localLoans, ...INITIAL_RENTAL_ORDERS.filter((o) => !seen.has(o.id))]);
+
+      if (active) setIsLoadingOrders(true);
+      try {
+        const res = await loanService.listMine({ page: 0, size: 50 });
+        if (!active) return;
+        void refreshIssueCounts();
+        const mapped: RentalOrder[] = (res?.content ?? []).map((loan) => {
+          const matchedCatalog = findRentalItemById(String(loan.item?.id ?? ""));
+          const ownerAccount = loan.owner
+            ? getSystemUser(loan.owner)
+            : getSystemUser({ id: matchedCatalog?.ownerId });
+          const ownerName =
+            loan.owner?.fullName || ownerAccount?.fullName || matchedCatalog?.ownerName || "Chủ thiết bị";
+          const ownerAvatar =
+            resolveImageUrl(loan.owner?.avatarUrl) ||
+            ownerAccount?.avatar ||
+            matchedCatalog?.ownerAvatar ||
+            RENTAL_ITEMS[0].ownerAvatar;
+          const ownerUniversity =
+            loan.owner?.university || ownerAccount?.university || matchedCatalog?.ownerUniversity || "";
+          const dayRate = loan.item?.pricePerDay ?? matchedCatalog?.pricePerDay ?? 90000;
+          const depositAmount =
+            loan.item?.securityDeposit ?? matchedCatalog?.securityDeposit ?? 600000;
+          const days = calculateRentalDays(loan.borrowFrom, loan.dueDate);
+          return {
+            id: `#UL-${loan.id}`,
+            dbLoanId: loan.id,
+            hasReviewed: loan.hasReviewed,
+            canReview: loan.canReview,
+            itemId: matchedCatalog?.id ?? String(loan.item?.id ?? ""),
+            itemTitle: loan.item?.title || matchedCatalog?.title || "Thiết bị UniLend",
+            category:
+              loan.item?.categoryName ||
+              matchedCatalog?.categoryLabel ||
+              matchedCatalog?.category ||
+              "Thiết bị xác thực",
+            itemImage:
+              resolveImageUrl(loan.item?.imageUrl) ||
+              matchedCatalog?.image ||
+              RENTAL_ITEMS[0].image,
+            lenderId: loan.owner?.id ?? ownerAccount?.id ?? matchedCatalog?.ownerId,
+            lenderName: ownerName,
+            lenderEmail: loan.owner?.email ?? undefined,
+            lenderAvatar: ownerAvatar,
+            lenderUniversity: ownerUniversity,
+            lenderRating: ownerAccount?.rating ?? matchedCatalog?.ownerRating ?? 4.95,
+            status:
+              loan.status === "PENDING"
+                ? "Pending"
+                : loan.status === "APPROVED"
+                ? "Confirmed"
+                : loan.status === "RETURNED"
+                ? "Completed"
+                : loan.status === "CANCELLED" || loan.status === "REJECTED"
+                ? "Cancelled"
+                : "Active",
+            statusText:
+              loan.status === "OVERDUE"
+                ? "Quá hạn trả đồ (OVERDUE)"
+                : loan.status === "REJECTED"
+                ? "Chủ thiết bị đã từ chối"
+                : loan.status === "RETURNED"
+                ? "Đã hoàn tất hoàn trả"
+                : loan.status === "CANCELLED"
+                ? "Đã hủy yêu cầu"
+                : loan.status === "APPROVED"
+                ? "Đã duyệt • Đang mượn"
+                : "Đang chờ chủ máy duyệt",
+            dates: `${loan.borrowFrom ?? "—"} – ${loan.dueDate ?? "—"}`,
+            durationText: `Thời gian thuê: ${days} ngày`,
+            totalCost: dayRate * days,
+            depositAmount,
+            depositStatus:
+              loan.status === "RETURNED"
+                ? "Đã giải tỏa cọc Escrow"
+                : loan.status === "CANCELLED" || loan.status === "REJECTED"
+                ? "Không phát sinh giữ cọc"
+                : `Tạm giữ cọc Escrow ${formatVnd(depositAmount)}`,
+            pickupLocation:
+              loan.item?.location || matchedCatalog?.location || "Khu vực Hà Nội",
+            trackingNote: `${ownerName}${ownerUniversity ? ` (${ownerUniversity})` : ""}`,
+          };
+        });
+        setOrders(mapped);
+        setIsLoadingOrders(false);
+        return;
+      } catch (err) {
+        if (!active) return;
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Không thể tải danh sách đơn thuê từ máy chủ."
+        );
+      }
+
+      const localLoans: RentalOrder[] = getCustomLoanRecords()
+        .filter((rec) => rec.borrowerId === user.id)
+        .map((rec) => ({
+          id: rec.id,
+          itemId: rec.itemId,
+          itemTitle: rec.itemTitle,
+          category: rec.category,
+          itemImage: rec.itemImage,
+          lenderId: rec.ownerId,
+          lenderName: rec.ownerName,
+          lenderAvatar: rec.ownerAvatar,
+          lenderUniversity: rec.ownerUniversity,
+          lenderRating: rec.ownerRating ?? getSystemUser({ id: rec.ownerId }).rating,
+          status: rec.status,
+          statusText:
+            rec.status === "Pending"
+              ? "Đang chờ duyệt (Chủ máy đang xem xét)"
+              : rec.status === "Confirmed"
+              ? "Đã xác nhận • Chờ nhận thiết bị"
+              : rec.status === "Completed"
+              ? "Đã hoàn tất hoàn trả"
+              : rec.status === "Cancelled"
+              ? "Đã hủy bởi người thuê"
+              : "Đang thuê thiết bị",
+          dates: rec.datesLabel || `${rec.borrowFrom} – ${rec.dueDate}`,
+          durationText: `Thời gian thuê: ${rec.rentalDays} ngày`,
+          totalCost: rec.totalCost,
+          depositAmount: rec.depositAmount,
+          depositStatus: `Tạm giữ cọc Escrow ${formatVnd(rec.depositAmount)}`,
+          pickupLocation: rec.pickupLocation,
+          trackingNote: `${rec.ownerName} (${rec.ownerUniversity})`,
+        }));
+      if (active) {
+        setOrders(localLoans);
+        setIsLoadingOrders(false);
       }
     }
-    loadMyLoans();
-  }, []);
+    void loadMyLoans();
+    return () => {
+      active = false;
+    };
+  }, [isHydrated, isAuthenticated, user.id]);
 
   // Status counts
   const counts = useMemo(() => {
@@ -313,43 +262,60 @@ function MyRentalsContent() {
     });
   }, [orders, selectedStatus, searchQuery]);
 
+  const ORDERS_PER_PAGE = 6;
+  const totalPages = Math.max(1, Math.ceil(filteredOrders.length / ORDERS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedOrders = useMemo(() => {
+    const startIdx = (safePage - 1) * ORDERS_PER_PAGE;
+    return filteredOrders.slice(startIdx, startIdx + ORDERS_PER_PAGE);
+  }, [filteredOrders, safePage]);
+
   const handleCopyId = (id: string) => {
     navigator.clipboard.writeText(id.replace("#", ""));
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const handleCancelOrder = async (id: string) => {
-    if (confirm("Bạn có chắc chắn muốn hủy yêu cầu thuê này không?")) {
-      const numId = parseInt(id.replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(numId) && numId > 0) {
-        try {
-          await loanService.cancel(numId);
-        } catch {
-          // Offline fallback
-        }
+  const handleCancelOrder = async (order: RentalOrder) => {
+    if (!confirm("Bạn có chắc chắn muốn hủy yêu cầu thuê này không?")) return;
+    setActionError(null);
+    const targetDbId =
+      order.dbLoanId ??
+      (() => {
+        const parsed = parseInt(order.id.replace(/[^0-9]/g, ""), 10);
+        return !isNaN(parsed) && parsed > 0 ? parsed : undefined;
+      })();
+
+    if (order.dbLoanId && targetDbId) {
+      try {
+        await loanService.cancel(targetDbId);
+      } catch (err) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Không thể hủy yêu cầu thuê này trên máy chủ."
+        );
+        return;
       }
-      updateCustomLoanStatus(id, "Cancelled");
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === id
-            ? {
-                ...o,
-                status: "Cancelled",
-                statusText: "Đã hủy bởi người thuê",
-                depositStatus: "Đang xử lý hoàn tiền",
-              }
-            : o
-        )
-      );
     }
+
+    updateCustomLoanStatus(order.id, "Cancelled");
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === order.id
+          ? {
+              ...o,
+              status: "Cancelled",
+              statusText: "Đã hủy bởi người thuê",
+              depositStatus: "Đang xử lý hoàn tiền",
+            }
+          : o
+      )
+    );
   };
 
   return (
-    <div className="bg-[#fafafd] text-on-surface font-sans antialiased flex flex-col min-h-screen selection:bg-rose-100 selection:text-black">
-      {/* Synchronized Header */}
-      <AppHeader />
-
+    <div className="bg-[#fafafd] text-on-surface font-sans antialiased flex flex-col flex-1 selection:bg-rose-100 selection:text-black">
       {/* Main Canvas */}
       <main className="flex-grow max-w-[1360px] mx-auto px-6 md:px-12 w-full py-8 space-y-8">
         {/* Breadcrumb & Header Section */}
@@ -427,7 +393,10 @@ function MyRentalsContent() {
             ).map((tab) => (
               <button
                 key={tab.key}
-                onClick={() => setSelectedStatus(tab.key as RentalStatus)}
+                onClick={() => {
+                  setSelectedStatus(tab.key as RentalStatus);
+                  setCurrentPage(1);
+                }}
                 className={`pb-3 px-1.5 transition-all cursor-pointer flex items-center gap-1.5 font-medium ${
                   selectedStatus === tab.key
                     ? "text-primary font-semibold border-b-2 border-primary"
@@ -458,7 +427,10 @@ function MyRentalsContent() {
               </span>
               <input
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="w-full h-11 pl-10 pr-4 text-body-md bg-white rounded-lg border border-outline-variant/50 focus:border-primary focus:ring-1 focus:ring-primary/20 placeholder:text-outline text-primary transition-all shadow-xs"
                 placeholder="Tìm theo tên thiết bị, mã đơn (#UL-849204)..."
                 type="text"
@@ -514,8 +486,40 @@ function MyRentalsContent() {
           </div>
         </section>
 
+        {actionError && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between gap-3"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="text-rose-600 hover:text-rose-900 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-lg">close</span>
+            </button>
+          </div>
+        )}
+
         {/* Orders Content Section */}
-        {filteredOrders.length === 0 ? (
+        {isLoadingOrders ? (
+          <section className="space-y-4">
+            {Array.from({ length: 3 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="bg-white/95 border border-outline-variant/40 rounded-xl p-6 animate-pulse flex flex-col md:flex-row gap-5"
+              >
+                <div className="w-full md:w-36 h-28 rounded-xl bg-neutral-200/70 flex-shrink-0" />
+                <div className="flex-1 space-y-3">
+                  <div className="h-4 w-40 bg-neutral-200/70 rounded" />
+                  <div className="h-5 w-2/3 bg-neutral-200/70 rounded" />
+                  <div className="h-3 w-1/2 bg-neutral-200/70 rounded" />
+                </div>
+              </div>
+            ))}
+          </section>
+        ) : filteredOrders.length === 0 ? (
           /* Empty State */
           <section className="border border-dashed border-outline-variant/60 rounded-xl p-12 bg-white/50 text-center space-y-3">
             <div className="w-12 h-12 rounded-full bg-surface-container mx-auto flex items-center justify-center text-outline">
@@ -540,7 +544,7 @@ function MyRentalsContent() {
         ) : viewMode === "card" ? (
           /* CARDS VIEW */
           <section className="space-y-4">
-            {filteredOrders.map((order) => {
+            {paginatedOrders.map((order) => {
               const isPending = order.status === "Pending";
               const isActive = order.status === "Active";
               const isConfirmed = order.status === "Confirmed";
@@ -627,14 +631,33 @@ function MyRentalsContent() {
 
                         <div className="flex items-center gap-3 text-body-sm pt-0.5">
                           <div className="flex items-center gap-1.5">
-                            <img
-                              alt={order.lenderName}
-                              className="w-5 h-5 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
-                              src={order.lenderAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(order.lenderName)}`; }} title={`Xem hồ sơ ${order.lenderName}`}
-                            />
+                            <Link
+                              href={
+                                order.lenderId
+                                  ? `/users/${order.lenderId}`
+                                  : `/users/${encodeURIComponent(order.lenderName)}`
+                              }
+                              title={`Xem hồ sơ ${order.lenderName}`}
+                              className="shrink-0"
+                            >
+                              <img
+                                alt={order.lenderName}
+                                className="w-5 h-5 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
+                                src={order.lenderAvatar}
+                              />
+                            </Link>
                             <span className="text-on-surface-variant">
                               Chủ thiết bị:{" "}
-                              <Link href={`/users/${encodeURIComponent(order.lenderName)}`} className="text-primary font-medium hover:text-secondary transition-colors">{order.lenderName}</Link>
+                              <Link
+                                href={
+                                  order.lenderId
+                                    ? `/users/${order.lenderId}`
+                                    : `/users/${encodeURIComponent(order.lenderName)}`
+                                }
+                                className="text-primary font-medium hover:text-secondary transition-colors"
+                              >
+                                {order.lenderName}
+                              </Link>
                             </span>
                             <span className="text-amber-500 text-xs">★ {order.lenderRating.toFixed(1)}</span>
                           </div>
@@ -690,7 +713,7 @@ function MyRentalsContent() {
 
                       {isPending && (
                         <button
-                          onClick={() => handleCancelOrder(order.id)}
+                          onClick={() => void handleCancelOrder(order)}
                           className="h-9 px-3 rounded-lg text-rose-700 hover:bg-rose-50 text-body-sm font-medium transition-colors text-center cursor-pointer"
                           type="button"
                         >
@@ -698,7 +721,7 @@ function MyRentalsContent() {
                         </button>
                       )}
 
-                      {isActive && (
+                      {(isActive || isConfirmed) && (
                         <div className="flex items-center gap-2 w-full lg:w-auto">
                           <Link
                             href={`/return-item?orderId=${encodeURIComponent(order.id)}&itemId=${encodeURIComponent(order.itemId ?? "sony-a7-iv")}`}
@@ -707,7 +730,13 @@ function MyRentalsContent() {
                             Yêu cầu trả đồ
                           </Link>
                           <button
-                            onClick={() => alert(`Đã gửi yêu cầu gia hạn cho đơn ${order.id}. Chủ máy sẽ nhận được thông báo.`)}
+                            onClick={() => {
+                              setSelectedOrderForMessage(order);
+                              setMessageSent(false);
+                              setMessageText(
+                                `Chào ${order.lenderName}, mình muốn xin gia hạn thêm thời gian thuê thiết bị ${order.itemTitle} (${order.id}).`
+                              );
+                            }}
                             className="flex-1 lg:flex-initial h-9 px-3 rounded-lg text-secondary hover:bg-purple-50 text-body-sm font-medium transition-colors cursor-pointer"
                             type="button"
                           >
@@ -716,35 +745,37 @@ function MyRentalsContent() {
                         </div>
                       )}
 
-                      {isConfirmed && (
-                        <button
-                          onClick={() => {
-                            setOrders((prev) =>
-                              prev.map((o) =>
-                                o.id === order.id
-                                  ? {
-                                      ...o,
-                                      status: "Active",
-                                      statusText: "Đang thuê • Đã nhận máy",
-                                    }
-                                  : o
-                              )
-                            );
-                          }}
-                          className="h-9 px-4 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 text-body-sm font-semibold transition-colors shadow-xs cursor-pointer"
-                          type="button"
-                        >
-                          Xác nhận đã nhận máy
-                        </button>
+                      {isCompleted && (
+                        order.hasReviewed ? (
+                          <span className="h-9 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-body-sm font-medium flex items-center justify-center gap-1">
+                            ✓ Đã đánh giá
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => setReviewOrder(order)}
+                            className="h-9 px-3 rounded-lg border border-amber-300 bg-amber-50/70 text-amber-900 hover:bg-amber-100 text-body-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1"
+                            type="button"
+                          >
+                            <span>★ Đánh giá</span>
+                          </button>
+                        )
                       )}
 
-                      {isCompleted && (
+                      {order.dbLoanId && (
                         <button
-                          onClick={() => alert(`Mở hộp thoại đánh giá cho thiết bị: ${order.itemTitle}`)}
-                          className="h-9 px-3 rounded-lg border border-outline-variant/60 text-primary hover:bg-surface-container text-body-sm font-medium transition-colors cursor-pointer flex items-center justify-center gap-1"
+                          onClick={() => setIssueOrder(order)}
+                          className="h-9 px-3 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-body-sm font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                           type="button"
                         >
-                          <span>★ Đánh giá</span>
+                          <span className="material-symbols-outlined text-[16px]">
+                            report_problem
+                          </span>
+                          <span>
+                            Sự cố
+                            {issueCountsByLoan[order.dbLoanId]
+                              ? ` (${issueCountsByLoan[order.dbLoanId]})`
+                              : ""}
+                          </span>
                         </button>
                       )}
 
@@ -775,7 +806,7 @@ function MyRentalsContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/20">
-                  {filteredOrders.map((order) => {
+                  {paginatedOrders.map((order) => {
                     return (
                       <tr
                         key={order.id}
@@ -805,14 +836,33 @@ function MyRentalsContent() {
                         {/* Lender */}
                         <td className="py-4 px-4 whitespace-nowrap">
                           <div className="flex items-center gap-2">
-                            <img
-                              alt={order.lenderName}
-                              className="w-6 h-6 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
-                              src={order.lenderAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(order.lenderName)}`; }} title={`Xem hồ sơ ${order.lenderName}`}
-                            />
+                            <Link
+                              href={
+                                order.lenderId
+                                  ? `/users/${order.lenderId}`
+                                  : `/users/${encodeURIComponent(order.lenderName)}`
+                              }
+                              title={`Xem hồ sơ ${order.lenderName}`}
+                              className="shrink-0"
+                            >
+                              <img
+                                alt={order.lenderName}
+                                className="w-6 h-6 rounded-full object-cover cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
+                                src={order.lenderAvatar}
+                              />
+                            </Link>
                             <div>
                               <span className="text-primary font-medium block">
-                                <Link href={`/users/${encodeURIComponent(order.lenderName)}`} className="hover:text-secondary transition-colors">{order.lenderName}</Link>
+                                <Link
+                                  href={
+                                    order.lenderId
+                                      ? `/users/${order.lenderId}`
+                                      : `/users/${encodeURIComponent(order.lenderName)}`
+                                  }
+                                  className="hover:text-secondary transition-colors"
+                                >
+                                  {order.lenderName}
+                                </Link>
                               </span>
                               <span className="text-xs text-amber-600">
                                 ★ {order.lenderRating.toFixed(1)}
@@ -896,6 +946,28 @@ function MyRentalsContent() {
                             >
                               <span className="material-symbols-outlined text-[18px]">mail</span>
                             </button>
+                            {order.dbLoanId && (
+                              <button
+                                onClick={() => setIssueOrder(order)}
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Báo cáo / Theo dõi sự cố"
+                                type="button"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">
+                                  report_problem
+                                </span>
+                              </button>
+                            )}
+                            {order.status === "Completed" && !order.hasReviewed && (
+                              <button
+                                onClick={() => setReviewOrder(order)}
+                                className="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50 cursor-pointer"
+                                title="Đánh giá chủ thiết bị"
+                                type="button"
+                              >
+                                <span className="material-symbols-outlined text-[18px]">star</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -910,23 +982,43 @@ function MyRentalsContent() {
         {/* Pagination & Count */}
         <section className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 border-t border-outline-variant/30 text-body-sm text-on-surface-variant">
           <span>
-            Hiển thị <strong>{filteredOrders.length}</strong> trên tổng số <strong>{orders.length}</strong> đơn thuê
+            Hiển thị <strong>{paginatedOrders.length}</strong> trên tổng số{" "}
+            <strong>{filteredOrders.length}</strong> đơn phù hợp (tổng {orders.length} đơn)
           </span>
-          <div className="flex items-center space-x-1">
-            <button
-              className="p-2 rounded-lg border border-outline-variant/40 text-outline opacity-40 cursor-not-allowed"
-              disabled
-              type="button"
-            >
-              <span className="material-symbols-outlined text-[18px]">chevron_left</span>
-            </button>
-            <button className="w-9 h-9 rounded-lg bg-primary text-white font-medium text-center" type="button">
-              1
-            </button>
-            <button className="p-2 rounded-lg border border-outline-variant/40 text-outline opacity-40 cursor-not-allowed" disabled type="button">
-              <span className="material-symbols-outlined text-[18px]">chevron_right</span>
-            </button>
-          </div>
+          {totalPages > 1 && (
+            <div className="flex items-center space-x-1">
+              <button
+                className="p-2 rounded-lg border border-outline-variant/40 text-outline hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                disabled={safePage === 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                type="button"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+              </button>
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((page) => (
+                <button
+                  key={page}
+                  onClick={() => setCurrentPage(page)}
+                  className={`w-9 h-9 rounded-lg font-medium text-center cursor-pointer ${
+                    safePage === page
+                      ? "bg-primary text-white"
+                      : "border border-outline-variant/40 text-on-surface-variant hover:border-primary"
+                  }`}
+                  type="button"
+                >
+                  {page}
+                </button>
+              ))}
+              <button
+                className="p-2 rounded-lg border border-outline-variant/40 text-outline hover:border-primary hover:text-primary disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                disabled={safePage === totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                type="button"
+              >
+                <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+              </button>
+            </div>
+          )}
         </section>
       </main>
 
@@ -969,7 +1061,17 @@ function MyRentalsContent() {
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
                 <span className="text-on-surface-variant font-medium">Chủ thiết bị</span>
                 <span className="font-semibold text-primary">
-                  <Link href={`/users/${encodeURIComponent(selectedOrderForDetails.lenderName)}`} className="hover:text-secondary transition-colors">{selectedOrderForDetails.lenderName}</Link> (★ {selectedOrderForDetails.lenderRating.toFixed(1)})
+                  <Link
+                    href={
+                      selectedOrderForDetails.lenderId
+                        ? `/users/${selectedOrderForDetails.lenderId}`
+                        : `/users/${encodeURIComponent(selectedOrderForDetails.lenderName)}`
+                    }
+                    className="hover:text-secondary transition-colors"
+                  >
+                    {selectedOrderForDetails.lenderName}
+                  </Link>{" "}
+                  (★ {selectedOrderForDetails.lenderRating.toFixed(1)})
                 </span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-outline-variant/15">
@@ -1026,14 +1128,33 @@ function MyRentalsContent() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-black/10 animate-fadeIn">
             <div className="flex items-center justify-between pb-4 border-b border-outline-variant/20">
               <div className="flex items-center gap-3">
-                <img
-                  alt={selectedOrderForMessage.lenderName}
-                  className="w-10 h-10 rounded-full object-cover"
-                  src={selectedOrderForMessage.lenderAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(selectedOrderForMessage.lenderName)}`; }}
-                />
+                <Link
+                  href={
+                    selectedOrderForMessage.lenderId
+                      ? `/users/${selectedOrderForMessage.lenderId}`
+                      : `/users/${encodeURIComponent(selectedOrderForMessage.lenderName)}`
+                  }
+                  className="shrink-0"
+                >
+                  <img
+                    alt={selectedOrderForMessage.lenderName}
+                    className="w-10 h-10 rounded-full object-cover hover:ring-2 hover:ring-secondary transition-all"
+                    src={selectedOrderForMessage.lenderAvatar}
+                  />
+                </Link>
                 <div>
                   <h4 className="font-bold text-primary">
-                    Nhắn tin cho <Link href={`/users/${encodeURIComponent(selectedOrderForMessage.lenderName)}`} className="hover:text-secondary transition-colors">{selectedOrderForMessage.lenderName}</Link>
+                    Liên hệ{" "}
+                    <Link
+                      href={
+                        selectedOrderForMessage.lenderId
+                          ? `/users/${selectedOrderForMessage.lenderId}`
+                          : `/users/${encodeURIComponent(selectedOrderForMessage.lenderName)}`
+                      }
+                      className="hover:text-secondary transition-colors"
+                    >
+                      {selectedOrderForMessage.lenderName}
+                    </Link>
                   </h4>
                   <p className="text-xs text-outline">{selectedOrderForMessage.id}</p>
                 </div>
@@ -1052,13 +1173,33 @@ function MyRentalsContent() {
 
             <div className="py-4">
               {messageSent ? (
-                <div className="p-4 rounded-xl bg-emerald-50 text-emerald-900 text-sm">
-                  ✓ Tin nhắn đã được gửi! {selectedOrderForMessage.lenderName} đã nhận được lời nhắn của bạn.
+                <div className="p-4 rounded-xl bg-surface-container-low text-on-surface text-sm space-y-3">
+                  <p>
+                    Chat trực tiếp trong ứng dụng đang phát triển. Bạn có thể mở Email để gửi lời nhắn hoặc xem hồ sơ chủ thiết bị:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedOrderForMessage.lenderEmail && (
+                      <a
+                        href={`mailto:${selectedOrderForMessage.lenderEmail}?subject=${encodeURIComponent(`[UniLend] Trao đổi đơn ${selectedOrderForMessage.id} - ${selectedOrderForMessage.itemTitle}`)}&body=${encodeURIComponent(messageText)}`}
+                        className="px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-neutral-800"
+                      >
+                        Mở Email gửi ngay
+                      </a>
+                    )}
+                    {selectedOrderForMessage.lenderId && (
+                      <Link
+                        href={`/users/${selectedOrderForMessage.lenderId}`}
+                        className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-semibold text-primary hover:bg-white"
+                      >
+                        Xem hồ sơ chủ máy
+                      </Link>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
                   <label className="block text-xs font-semibold text-outline uppercase tracking-wider mb-2">
-                    Nội dung tin nhắn
+                    Nội dung liên hệ chủ thiết bị
                   </label>
                   <textarea
                     rows={4}
@@ -1067,6 +1208,14 @@ function MyRentalsContent() {
                     placeholder={`Chào ${selectedOrderForMessage.lenderName}, mình muốn trao đổi về thời gian nhận thiết bị ${selectedOrderForMessage.itemTitle}...`}
                     className="w-full p-3 rounded-xl border border-outline-variant text-sm focus:border-black focus:ring-1 focus:ring-black"
                   />
+                  {selectedOrderForMessage.lenderEmail && (
+                    <p className="text-[11px] text-outline mt-1.5">
+                      Email chủ thiết bị:{" "}
+                      <span className="font-medium text-on-surface">
+                        {selectedOrderForMessage.lenderEmail}
+                      </span>
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -1092,7 +1241,7 @@ function MyRentalsContent() {
                   }}
                   className="px-5 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800 cursor-pointer"
                 >
-                  Gửi tin nhắn
+                  Chuẩn bị liên hệ
                 </button>
               )}
             </div>
@@ -1100,29 +1249,52 @@ function MyRentalsContent() {
         </div>
       )}
 
+      <LoanReviewModal
+        open={Boolean(reviewOrder)}
+        loanId={reviewOrder?.dbLoanId ?? null}
+        displayOrderId={reviewOrder?.id}
+        itemTitle={reviewOrder?.itemTitle ?? ""}
+        targetName={reviewOrder?.lenderName ?? "Chủ thiết bị"}
+        onClose={() => setReviewOrder(null)}
+        onSuccess={(loanId) => {
+          setOrders((prev) =>
+            prev.map((o) =>
+              (loanId && o.dbLoanId === loanId) || o.id === reviewOrder?.id
+                ? { ...o, hasReviewed: true, canReview: false }
+                : o
+            )
+          );
+        }}
+      />
+
+      <LoanIssueModal
+        open={Boolean(issueOrder?.dbLoanId)}
+        loanId={issueOrder?.dbLoanId ?? null}
+        itemTitle={issueOrder?.itemTitle ?? ""}
+        currentUserId={user?.id}
+        onClose={() => setIssueOrder(null)}
+        onChanged={() => {
+          void refreshIssueCounts();
+        }}
+      />
+
       {/* Footer */}
       <footer className="docked full-width bottom bg-white border-t border-outline-variant/30 mt-16 transition-colors duration-150">
         <div className="max-w-[1360px] mx-auto px-6 md:px-12 py-10 w-full flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
             <span className="text-title-md font-bold text-primary">UNILEND.™</span>
             <span className="text-body-sm text-on-surface-variant">
-              © 2025 UniLend Inc. Bảo lưu mọi quyền.
+              © 2026 UniLend Inc. Bảo lưu mọi quyền.
             </span>
           </div>
           <div className="flex items-center flex-wrap justify-center gap-6 text-label-md">
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#privacy">
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#privacy">
               Chính sách bảo mật
             </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#terms">
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#terms">
               Điều khoản dịch vụ
             </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#security">
-              Bảo mật hệ thống
-            </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#cookies">
-              Tùy chọn Cookie
-            </Link>
-            <Link className="text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1" href="/#help">
+            <Link className="text-on-surface-variant hover:text-primary transition-colors flex items-center gap-1" href="/policies#safety">
               <span className="material-symbols-outlined text-[14px]">shield</span> Trung tâm trợ giúp &amp; An toàn
             </Link>
           </div>

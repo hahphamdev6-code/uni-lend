@@ -3,21 +3,25 @@
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AppHeader } from "../app-header";
 import { useAuth } from "../auth-context";
+import { getAuthToken } from "../../lib/api/apiClient";
 import { itemService } from "../../lib/api/itemService";
+import { loanIssueService } from "../../lib/api/loanIssueService";
 import { loanService } from "../../lib/api/loanService";
+import { LoanIssueModal, LoanReviewModal } from "../../components/loan-action-modals";
 import {
+  calculateRentalDays,
   deleteCustomListing,
+  findRentalItemById,
   formatVnd,
   getCustomListings,
   getCustomLoanRecords,
   getDeletedListingIds,
-  getRentalItemById,
   getSystemUser,
   HANDOVER_LABELS_VI,
-  mergeBackendItemsWithCatalog,
+  mapBackendItemToRentalListing,
   RENTAL_ITEMS,
+  resolveImageUrl,
   SYSTEM_USERS,
   updateCustomLoanStatus,
   type RentalListingItem,
@@ -34,10 +38,15 @@ type ManagementStatus =
 
 type OwnerRentalOrder = {
   id: string;
+  dbLoanId?: number;
+  hasReviewed?: boolean;
+  canReview?: boolean;
   itemTitle: string;
   category: string;
   itemImage: string;
+  renterId?: number;
   renterName: string;
+  renterEmail?: string;
   renterAvatar: string;
   renterUniversity?: string;
   renterRating: number;
@@ -57,128 +66,47 @@ type OwnerRentalOrder = {
   disputeNote?: string;
 };
 
-const INITIAL_OWNER_ORDERS: OwnerRentalOrder[] = [
-  {
-    id: "#UL-849204",
-    itemTitle: RENTAL_ITEMS[0].title,
-    category: "Quay phim & Chụp ảnh • 4K 60p",
-    itemImage: RENTAL_ITEMS[0].image,
-    renterName: SYSTEM_USERS[1].fullName,
-    renterAvatar: SYSTEM_USERS[1].avatar,
-    renterUniversity: SYSTEM_USERS[1].university,
-    renterRating: SYSTEM_USERS[1].rating,
-    renterRentalsCount: 14,
-    status: "Return Pending",
-    statusText: "Chờ kiểm tra hoàn trả • Cần nghiệm thu",
-    statusBadgeColor: "bg-purple-100 text-purple-900 border-purple-300",
-    dates: "24/10 – 27/10/2025",
-    durationText: "Đã trả lúc 17:45 hôm nay",
-    payoutAmount: 540000,
-    depositAmount: 1500000,
-    pickupInfo: RENTAL_ITEMS[0].pickupArea ?? RENTAL_ITEMS[0].location,
-    hasReturnEvidence: true,
-    evidenceThumbnails: [
-      RENTAL_ITEMS[0].gallery?.[1]?.src ?? RENTAL_ITEMS[0].image,
-      RENTAL_ITEMS[0].gallery?.[2]?.src ?? RENTAL_ITEMS[0].image,
-    ],
-  },
-  {
-    id: "#UL-850193",
-    itemTitle: RENTAL_ITEMS[8].title,
-    category: "Chống rung & Gimbal • Sợi Carbon",
-    itemImage: RENTAL_ITEMS[8].image,
-    renterName: SYSTEM_USERS[2].fullName,
-    renterAvatar: SYSTEM_USERS[2].avatar,
-    renterUniversity: SYSTEM_USERS[2].university,
-    renterRating: SYSTEM_USERS[2].rating,
-    renterRentalsCount: 9,
-    status: "Pending",
-    statusText: "Chờ chủ thiết bị phê duyệt",
-    statusBadgeColor: "bg-amber-100 text-amber-900 border-amber-300",
-    dates: "30/10 – 02/11/2025 (3 Ngày)",
-    durationText: "Nhận 12 phút trước • Tự động hết hạn sau 23 giờ",
-    payoutAmount: 360000,
-    depositAmount: 1000000,
-    pickupInfo: RENTAL_ITEMS[8].pickupArea ?? RENTAL_ITEMS[8].location,
-    renterNote:
-      "Quay phim tài liệu bài tập tốt nghiệp tại Hà Nội. Cần tính năng lấy nét LiDAR ban đêm.",
-  },
-  {
-    id: "#UL-848802",
-    itemTitle: RENTAL_ITEMS[9].title,
-    category: "Ống kính quang học • Telephoto Zoom",
-    itemImage: RENTAL_ITEMS[9].image,
-    renterName: SYSTEM_USERS[3].fullName,
-    renterAvatar: SYSTEM_USERS[3].avatar,
-    renterUniversity: SYSTEM_USERS[3].university,
-    renterRating: SYSTEM_USERS[3].rating,
-    renterRentalsCount: 8,
-    status: "Confirmed",
-    statusText: "Đã xác nhận • Đã lên lịch nhận đồ",
-    statusBadgeColor: "bg-sky-100 text-sky-900 border-sky-300",
-    dates: "29/10 – 01/11/2025",
-    durationText: "Ngày mai, 10:00 AM (Sẵn sàng bàn giao)",
-    payoutAmount: 420000,
-    depositAmount: 1500000,
-    pickupInfo: RENTAL_ITEMS[9].pickupArea ?? RENTAL_ITEMS[9].location,
-  },
-  {
-    id: "#UL-847291",
-    itemTitle: RENTAL_ITEMS[1].title,
-    category: "Máy tính & Đồ họa • Cấu hình 64GB / 2TB",
-    itemImage: RENTAL_ITEMS[1].image,
-    renterName: SYSTEM_USERS[4].fullName,
-    renterAvatar: SYSTEM_USERS[4].avatar,
-    renterUniversity: SYSTEM_USERS[4].university,
-    renterRating: SYSTEM_USERS[4].rating,
-    renterRentalsCount: 7,
-    status: "Active",
-    statusText: "Đang cho thuê • Hạn trả còn 2 ngày (29/10)",
-    statusBadgeColor: "bg-emerald-100 text-emerald-900 border-emerald-300",
-    dates: "25/10 – 29/10/2025",
-    durationText: "Đã bàn giao ngày 25/10 lúc 09:15",
-    payoutAmount: 800000,
-    depositAmount: 2000000,
-    pickupInfo: RENTAL_ITEMS[1].pickupArea ?? RENTAL_ITEMS[1].location,
-  },
-  {
-    id: "#UL-781102",
-    itemTitle: RENTAL_ITEMS[5].title,
-    category: "Gia dụng & Làm sạch • Tia Laser Detect",
-    itemImage: RENTAL_ITEMS[5].image,
-    renterName: SYSTEM_USERS[5].fullName,
-    renterAvatar: SYSTEM_USERS[5].avatar,
-    renterUniversity: SYSTEM_USERS[5].university,
-    renterRating: SYSTEM_USERS[5].rating,
-    renterRentalsCount: 5,
-    status: "Disputed",
-    statusText: "Đang xử lý tranh chấp / Yêu cầu bồi hoàn",
-    statusBadgeColor: "bg-rose-100 text-rose-900 border-rose-300",
-    dates: "22/10 – 25/10/2025",
-    durationText: "Đã trả ngày 26/10 • Khiếu nại từ chủ máy",
-    payoutAmount: 285000,
-    depositAmount: 800000,
-    pickupInfo: RENTAL_ITEMS[5].pickupArea ?? RENTAL_ITEMS[5].location,
-    disputeCaseId: "#CS-9912",
-    disputeNote:
-      "Báo cáo thiếu đầu hút khe hẹp trong hộp phụ kiện. Đội hỗ trợ hòa giải UniLend Hà Nội đang xử lý vụ việc #CS-9912.",
-  },
-];
-
 function OwnerManagementContent() {
-  const { user } = useAuth();
+  const { isHydrated, isAuthenticated, user } = useAuth();
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "orders" ? "orders" : "equipment";
 
   const [primaryTab, setPrimaryTab] = useState<"equipment" | "orders">(initialTab);
   const [equipmentFilter, setEquipmentFilter] = useState<"All" | "Available" | "LentOut">("All");
   const [myEquipment, setMyEquipment] = useState<RentalListingItem[]>([]);
-  const [orders, setOrders] = useState<OwnerRentalOrder[]>(INITIAL_OWNER_ORDERS);
+  const [isLoadingEquipment, setIsLoadingEquipment] = useState(true);
+  const [orders, setOrders] = useState<OwnerRentalOrder[]>([]);
+  const [isLoadingOrders, setIsLoadingOrders] = useState(true);
   const [selectedStatus, setSelectedStatus] = useState<ManagementStatus>("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [reviewOrder, setReviewOrder] = useState<OwnerRentalOrder | null>(null);
+  const [issueOrder, setIssueOrder] = useState<OwnerRentalOrder | null>(null);
+  const [issueCountsByLoan, setIssueCountsByLoan] = useState<Record<number, number>>({});
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [detailModalOrder, setDetailModalOrder] = useState<OwnerRentalOrder | null>(null);
+
+  const refreshIssueCounts = async () => {
+    if (!getAuthToken()) return;
+    try {
+      const issuePage = await loanIssueService.listMine({ page: 0, size: 50 });
+      const countsMap: Record<number, number> = {};
+      for (const issue of issuePage?.content ?? []) {
+        if (issue.loanId) {
+          countsMap[issue.loanId] = (countsMap[issue.loanId] ?? 0) + 1;
+        }
+      }
+      setIssueCountsByLoan(countsMap);
+    } catch {
+      // ignore if offline
+    }
+  };
 
   useEffect(() => {
+    if (!isHydrated) return;
+    let active = true;
     async function loadEquipment() {
+      setIsLoadingEquipment(true);
       const deletedIds = new Set(getDeletedListingIds());
       const isDeleted = (item: { id: string; dbId?: number }) => {
         return (
@@ -187,10 +115,11 @@ function OwnerManagementContent() {
         );
       };
 
+      const hasToken = Boolean(getAuthToken());
       const localCustom = getCustomListings().filter((i) => !isDeleted(i));
-      const defaultMine = RENTAL_ITEMS.filter(
-        (item) => item.ownerId === user.id && !isDeleted(item)
-      );
+      const defaultMine = hasToken
+        ? []
+        : RENTAL_ITEMS.filter((item) => item.ownerId === user.id && !isDeleted(item));
       const seen = new Set<string>();
       const combined: RentalListingItem[] = [];
 
@@ -207,39 +136,29 @@ function OwnerManagementContent() {
         }
       }
 
+      let fetchedFromDb = false;
+      let dbEquipment: RentalListingItem[] = [];
       try {
-        const mine = await itemService.listMine();
-        if (mine?.content && mine.content.length > 0) {
-          mine.content.forEach((dbItem) => {
-            const foundIdx = combined.findIndex(
-              (c) => c.dbId === dbItem.id || c.id === String(dbItem.id)
-            );
-            if (foundIdx >= 0) {
-              combined[foundIdx] = {
-                ...combined[foundIdx],
-                title: dbItem.title || combined[foundIdx].title,
-                status: dbItem.status,
-              };
-            } else if (!isDeleted({ id: String(dbItem.id), dbId: dbItem.id })) {
-              const mapped = mergeBackendItemsWithCatalog([dbItem]);
-              const foundMapped = mapped.find(
-                (m) => m.dbId === dbItem.id || m.id === String(dbItem.id)
-              );
-              if (foundMapped && !seen.has(foundMapped.id)) {
-                seen.add(foundMapped.id);
-                combined.push(foundMapped);
-              }
-            }
-          });
-        }
+        const mine = await itemService.listMine({ page: 0, size: 50 });
+        if (!active) return;
+        fetchedFromDb = true;
+        dbEquipment = (mine?.content ?? [])
+          .filter((dbItem) => !isDeleted({ id: String(dbItem.id), dbId: dbItem.id }))
+          .map((dbItem) => mapBackendItemToRentalListing(dbItem, { ignoreLocalStorage: true }));
       } catch {
         // offline fallback
       }
 
-      setMyEquipment(combined);
+      if (active) {
+        setMyEquipment(fetchedFromDb ? dbEquipment : combined);
+        setIsLoadingEquipment(false);
+      }
     }
-    loadEquipment();
-  }, [user.id, user.email]);
+    void loadEquipment();
+    return () => {
+      active = false;
+    };
+  }, [isHydrated, user.id, user.email]);
 
   const handleDeleteEquipment = async (id: string, title: string, dbId?: number) => {
     if (confirm(`Bạn có chắc chắn muốn xóa thiết bị "${title}" khỏi danh mục quản lý không?`)) {
@@ -277,101 +196,156 @@ function OwnerManagementContent() {
   const availableEquipmentCount = useMemo(() => myEquipment.filter((i) => i.status !== "LENT_OUT").length, [myEquipment]);
 
   useEffect(() => {
+    if (!isHydrated) return;
+    let active = true;
     async function loadIncomingRequests() {
-      const localOrders: OwnerRentalOrder[] = getCustomLoanRecords().map((rec) => {
-        const matchedCatalog = getRentalItemById(rec.itemId);
-        return {
-          id: rec.id,
-          itemTitle: rec.itemTitle,
-          category: rec.category,
-          itemImage: rec.itemImage,
-          renterName: rec.borrowerName,
-          renterAvatar: rec.borrowerAvatar,
-          renterUniversity: rec.borrowerUniversity,
-          renterRating: rec.borrowerRating ?? getSystemUser({ id: rec.borrowerId }).rating,
-          renterRentalsCount: 12,
-          status:
-            rec.status === "Cancelled"
-              ? "Disputed"
-              : rec.status,
-          statusText:
-            rec.status === "Pending"
-              ? "Chờ chủ thiết bị phê duyệt"
-              : rec.status === "Confirmed"
-              ? "Đã xác nhận • Đã lên lịch nhận đồ"
-              : rec.status === "Completed"
-              ? "Đã hoàn tất • Đã giải tỏa cọc Escrow"
-              : "Đang cho thuê thiết bị",
-          statusBadgeColor:
-            rec.status === "Pending"
-              ? "bg-amber-100 text-amber-900 border-amber-300"
-              : rec.status === "Confirmed"
-              ? "bg-sky-100 text-sky-900 border-sky-300"
-              : rec.status === "Completed"
-              ? "bg-slate-100 text-slate-800 border-slate-300"
-              : "bg-emerald-100 text-emerald-900 border-emerald-300",
-          dates: `${rec.borrowFrom} – ${rec.dueDate} (${rec.rentalDays} Ngày)`,
-          durationText: `Chủ thiết bị: ${rec.ownerName}`,
-          payoutAmount: rec.totalCost,
-          depositAmount: rec.depositAmount,
-          pickupInfo: rec.pickupLocation || matchedCatalog.location,
-          renterNote: rec.note,
-          hasReturnEvidence: false,
-        };
-      });
-
-      try {
-        const res = await loanService.listIncoming();
-        if (res?.content && res.content.length > 0) {
-          const mapped: OwnerRentalOrder[] = res.content.map((loan) => {
-            const matchedCatalog = getRentalItemById(String(loan.item?.id ?? 1));
-            const borrowerUser = loan.borrower ? getSystemUser(loan.borrower) : SYSTEM_USERS[1];
-            return {
-              id: `#UL-${loan.id}`,
-              itemTitle: loan.item?.title || matchedCatalog.title,
-              category: matchedCatalog.categoryLabel ?? matchedCatalog.category,
-              itemImage: matchedCatalog.image,
-              renterName: loan.borrower?.fullName || borrowerUser.fullName,
-              renterAvatar: loan.borrower?.avatarUrl || borrowerUser.avatar,
-              renterUniversity: loan.borrower?.university || borrowerUser.university,
-              renterRating: borrowerUser.rating,
-              renterRentalsCount: 12,
-              status:
-                loan.status === "PENDING"
-                  ? "Pending"
-                  : loan.status === "APPROVED"
-                  ? "Confirmed"
-                  : loan.status === "RETURNED"
-                  ? "Completed"
-                  : "Active",
-              statusText: `Trạng thái DB: ${loan.status}`,
-              statusBadgeColor:
-                loan.status === "PENDING"
-                  ? "bg-amber-100 text-amber-900 border-amber-300"
-                  : "bg-sky-100 text-sky-900 border-sky-300",
-              dates: `${loan.borrowFrom} – ${loan.dueDate}`,
-              durationText: "Đơn thuê đồng bộ SQL",
-              payoutAmount: matchedCatalog.pricePerDay * 3,
-              depositAmount: matchedCatalog.securityDeposit ?? 150.0,
-              pickupInfo: matchedCatalog.location,
-              hasReturnEvidence: false,
-            };
-          });
-          const seen = new Set(mapped.map((m) => m.id));
-          const uniqueLocal = localOrders.filter((l) => !seen.has(l.id));
-          setOrders([...uniqueLocal, ...mapped, ...INITIAL_OWNER_ORDERS]);
-          return;
+      if (!isAuthenticated || !getAuthToken()) {
+        if (active) {
+          setOrders([]);
+          setIsLoadingOrders(false);
         }
-      } catch {
-        // Fallback to local + initial synchronized orders
+        return;
       }
-      if (localOrders.length > 0) {
-        const seen = new Set(localOrders.map((l) => l.id));
-        setOrders([...localOrders, ...INITIAL_OWNER_ORDERS.filter((o) => !seen.has(o.id))]);
+
+      setIsLoadingOrders(true);
+      try {
+        const res = await loanService.listIncoming({ page: 0, size: 50 });
+        if (!active) return;
+        void refreshIssueCounts();
+        const mapped: OwnerRentalOrder[] = (res?.content ?? []).map((loan) => {
+          const matchedCatalog = findRentalItemById(String(loan.item?.id ?? ""));
+          const borrowerUser = loan.borrower ? getSystemUser(loan.borrower) : SYSTEM_USERS[1];
+          const dayRate = loan.item?.pricePerDay ?? matchedCatalog?.pricePerDay ?? 90000;
+          const depositAmount =
+            loan.item?.securityDeposit ?? matchedCatalog?.securityDeposit ?? 600000;
+          const days = calculateRentalDays(loan.borrowFrom, loan.dueDate);
+          return {
+            id: `#UL-${loan.id}`,
+            dbLoanId: loan.id,
+            hasReviewed: loan.hasReviewed,
+            canReview: loan.canReview,
+            itemTitle: loan.item?.title || matchedCatalog?.title || "Thiết bị UniLend",
+            category:
+              loan.item?.categoryName ||
+              matchedCatalog?.categoryLabel ||
+              matchedCatalog?.category ||
+              "Thiết bị xác thực",
+            itemImage:
+              resolveImageUrl(loan.item?.imageUrl) ||
+              matchedCatalog?.image ||
+              RENTAL_ITEMS[0].image,
+            renterId: loan.borrower?.id ?? borrowerUser.id,
+            renterName: loan.borrower?.fullName || borrowerUser.fullName,
+            renterEmail: loan.borrower?.email ?? undefined,
+            renterAvatar:
+              resolveImageUrl(loan.borrower?.avatarUrl) || borrowerUser.avatar,
+            renterUniversity: loan.borrower?.university || borrowerUser.university,
+            renterRating: borrowerUser.rating,
+            renterRentalsCount: 12,
+            status:
+              loan.status === "PENDING"
+                ? "Pending"
+                : loan.status === "APPROVED"
+                ? "Confirmed"
+                : loan.status === "RETURNED"
+                ? "Completed"
+                : loan.status === "REJECTED"
+                ? "Disputed"
+                : "Active",
+            statusText:
+              loan.status === "OVERDUE"
+                ? "Quá hạn trả (OVERDUE)"
+                : loan.status === "REJECTED"
+                ? "Đã từ chối"
+                : loan.status === "RETURNED"
+                ? "Đã hoàn tất • Đã giải tỏa cọc Escrow"
+                : loan.status === "APPROVED"
+                ? "Đã duyệt • Đang cho thuê"
+                : "Chờ chủ thiết bị phê duyệt",
+            statusBadgeColor:
+              loan.status === "PENDING"
+                ? "bg-amber-100 text-amber-900 border-amber-300"
+                : loan.status === "OVERDUE" || loan.status === "REJECTED"
+                ? "bg-rose-100 text-rose-900 border-rose-300"
+                : loan.status === "RETURNED"
+                ? "bg-slate-100 text-slate-800 border-slate-300"
+                : "bg-sky-100 text-sky-900 border-sky-300",
+            dates: `${loan.borrowFrom ?? "—"} – ${loan.dueDate ?? "—"}`,
+            durationText: `Thời gian thuê: ${days} ngày`,
+            payoutAmount: dayRate * days,
+            depositAmount,
+            pickupInfo:
+              loan.item?.location || matchedCatalog?.location || "Khu vực Hà Nội",
+            renterNote: loan.note ?? undefined,
+            hasReturnEvidence: false,
+          };
+        });
+        setOrders(mapped);
+        setIsLoadingOrders(false);
+        return;
+      } catch (err) {
+        if (!active) return;
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Không thể tải danh sách yêu cầu thuê từ máy chủ."
+        );
+      }
+
+      const localOrders: OwnerRentalOrder[] = getCustomLoanRecords()
+        .filter((rec) => rec.ownerId === user.id)
+        .map((rec) => {
+          const matchedCatalog = findRentalItemById(rec.itemId);
+          return {
+            id: rec.id,
+            itemTitle: rec.itemTitle,
+            category: rec.category,
+            itemImage: rec.itemImage,
+            renterId: rec.borrowerId,
+            renterName: rec.borrowerName,
+            renterAvatar: rec.borrowerAvatar,
+            renterUniversity: rec.borrowerUniversity,
+            renterRating: rec.borrowerRating ?? getSystemUser({ id: rec.borrowerId }).rating,
+            renterRentalsCount: 12,
+            status:
+              rec.status === "Cancelled"
+                ? "Disputed"
+                : rec.status,
+            statusText:
+              rec.status === "Pending"
+                ? "Chờ chủ thiết bị phê duyệt"
+                : rec.status === "Confirmed"
+                ? "Đã xác nhận • Đã lên lịch nhận đồ"
+                : rec.status === "Completed"
+                ? "Đã hoàn tất • Đã giải tỏa cọc Escrow"
+                : "Đang cho thuê thiết bị",
+            statusBadgeColor:
+              rec.status === "Pending"
+                ? "bg-amber-100 text-amber-900 border-amber-300"
+                : rec.status === "Confirmed"
+                ? "bg-sky-100 text-sky-900 border-sky-300"
+                : rec.status === "Completed"
+                ? "bg-slate-100 text-slate-800 border-slate-300"
+                : "bg-emerald-100 text-emerald-900 border-emerald-300",
+            dates: `${rec.borrowFrom} – ${rec.dueDate} (${rec.rentalDays} Ngày)`,
+            durationText: `Chủ thiết bị: ${rec.ownerName}`,
+            payoutAmount: rec.totalCost,
+            depositAmount: rec.depositAmount,
+            pickupInfo: rec.pickupLocation || matchedCatalog?.location || "Khu vực Hà Nội",
+            renterNote: rec.note,
+            hasReturnEvidence: false,
+          };
+        });
+      if (active) {
+        setOrders(localOrders);
+        setIsLoadingOrders(false);
       }
     }
-    loadIncomingRequests();
-  }, []);
+    void loadIncomingRequests();
+    return () => {
+      active = false;
+    };
+  }, [isHydrated, isAuthenticated, user.id]);
 
   // Modals
   const [inspectionModalOrder, setInspectionModalOrder] = useState<OwnerRentalOrder | null>(null);
@@ -403,20 +377,50 @@ function OwnerManagementContent() {
     });
   }, [orders, selectedStatus, searchQuery]);
 
+  const handleExportLedgerCsv = () => {
+    if (orders.length === 0) {
+      setActionNotice("Chưa có giao dịch cho thuê nào để xuất sổ cái CSV.");
+      return;
+    }
+    const escapeCsv = (val: string | number) => `"${String(val).replace(/"/g, '""')}"`;
+    const headers = ["Ma don", "Thiet bi", "Nguoi thue", "Trang thai", "Lich thue", "Doanh thu (VND)", "Ky quy (VND)"];
+    const rows = orders.map((o) =>
+      [o.id, o.itemTitle, o.renterName, o.statusText, o.dates, o.payoutAmount, o.depositAmount]
+        .map(escapeCsv)
+        .join(",")
+    );
+    const csvContent = "\uFEFF" + [headers.map(escapeCsv).join(","), ...rows].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `unilend-so-cai-${new Date().toISOString().split("T")[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setActionNotice(`Đã xuất ${orders.length} giao dịch ra tệp CSV thành công.`);
+  };
+
   // Actions
-  const handleApprove = async (id: string) => {
-    const numId = parseInt(id.replace(/[^0-9]/g, ""), 10);
-    if (!isNaN(numId) && numId > 0) {
+  const handleApprove = async (order: OwnerRentalOrder) => {
+    setActionError(null);
+    if (order.dbLoanId) {
       try {
-        await loanService.approve(numId);
-      } catch {
-        // Offline fallback
+        await loanService.approve(order.dbLoanId);
+      } catch (err) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Không thể phê duyệt yêu cầu thuê này trên máy chủ."
+        );
+        return;
       }
     }
-    updateCustomLoanStatus(id, "Confirmed");
+    updateCustomLoanStatus(order.id, "Confirmed");
     setOrders((prev) =>
       prev.map((o) =>
-        o.id === id
+        o.id === order.id
           ? {
               ...o,
               status: "Confirmed",
@@ -429,29 +433,38 @@ function OwnerManagementContent() {
     );
   };
 
-  const handleDecline = async (id: string) => {
-    if (confirm("Bạn có chắc chắn muốn từ chối yêu cầu thuê này không?")) {
-      const numId = parseInt(id.replace(/[^0-9]/g, ""), 10);
-      if (!isNaN(numId) && numId > 0) {
-        try {
-          await loanService.reject(numId);
-        } catch {
-          // Offline fallback
-        }
+  const handleDecline = async (order: OwnerRentalOrder) => {
+    if (!confirm("Bạn có chắc chắn muốn từ chối yêu cầu thuê này không?")) return;
+    setActionError(null);
+    if (order.dbLoanId) {
+      try {
+        await loanService.reject(order.dbLoanId);
+      } catch (err) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Không thể từ chối yêu cầu thuê này trên máy chủ."
+        );
+        return;
       }
-      updateCustomLoanStatus(id, "Cancelled");
-      setOrders((prev) => prev.filter((o) => o.id !== id));
     }
+    updateCustomLoanStatus(order.id, "Cancelled");
+    setOrders((prev) => prev.filter((o) => o.id !== order.id));
   };
 
   const handleConfirmInspection = async () => {
     if (!inspectionModalOrder) return;
-    const numId = parseInt(inspectionModalOrder.id.replace(/[^0-9]/g, ""), 10);
-    if (!isNaN(numId) && numId > 0) {
+    setActionError(null);
+    if (inspectionModalOrder.dbLoanId) {
       try {
-        await loanService.markReturned(numId);
-      } catch {
-        // Offline fallback
+        await loanService.markReturned(inspectionModalOrder.dbLoanId);
+      } catch (err) {
+        setActionError(
+          err instanceof Error
+            ? err.message
+            : "Không thể xác nhận hoàn trả trên máy chủ."
+        );
+        return;
       }
     }
     updateCustomLoanStatus(inspectionModalOrder.id, "Completed");
@@ -472,10 +485,7 @@ function OwnerManagementContent() {
   };
 
   return (
-    <div className="bg-[#fafafd] text-on-surface font-sans antialiased min-h-screen flex flex-col selection:bg-rose-100 selection:text-black">
-      {/* Synchronized Header */}
-      <AppHeader />
-
+    <div className="bg-[#fafafd] text-on-surface font-sans antialiased flex-1 flex flex-col selection:bg-rose-100 selection:text-black">
       {/* Main Workspace Canvas */}
       <main className="relative z-10 flex-1 w-full max-w-[1360px] mx-auto px-6 lg:px-12 py-8 space-y-8">
         {/* Breadcrumbs & Quick Ledger Status */}
@@ -522,22 +532,46 @@ function OwnerManagementContent() {
             </Link>
             <button
               type="button"
-              onClick={() => alert("Đã xuất báo cáo sổ cái giao dịch dạng CSV.")}
+              onClick={handleExportLedgerCsv}
               className="h-10 px-4 rounded-lg bg-white hover:bg-neutral-50 border border-outline-variant/60 text-primary text-label-lg font-semibold transition-all duration-200 shadow-xs flex items-center gap-2 cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">download</span>
-              <span>Xuất sổ cái</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => alert("Sẵn sàng quét mã QR / thẻ xác thực từ người thuê.")}
-              className="h-10 px-4 rounded-lg bg-white hover:bg-neutral-50 border border-outline-variant/60 text-primary text-label-lg font-semibold transition-all duration-200 shadow-xs flex items-center gap-2 cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[18px]">qr_code_scanner</span>
-              <span>Quét mã nhận</span>
+              <span>Xuất sổ cái CSV</span>
             </button>
           </div>
         </div>
+
+        {actionNotice && (
+          <div
+            role="status"
+            className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm flex items-center justify-between gap-3"
+          >
+            <span>{actionNotice}</span>
+            <button
+              type="button"
+              onClick={() => setActionNotice(null)}
+              className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-lg">close</span>
+            </button>
+          </div>
+        )}
+
+        {actionError && (
+          <div
+            role="alert"
+            className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center justify-between gap-3"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="text-rose-600 hover:text-rose-900 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-lg">close</span>
+            </button>
+          </div>
+        )}
 
         {/* Top Metric Summary Cards */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
@@ -776,7 +810,22 @@ function OwnerManagementContent() {
             </div>
 
             {/* Equipment Grid */}
-            {filteredEquipment.length === 0 ? (
+            {isLoadingEquipment ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {Array.from({ length: 3 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="bg-white rounded-2xl border border-outline-variant/40 overflow-hidden animate-pulse"
+                  >
+                    <div className="h-44 bg-neutral-200/70" />
+                    <div className="p-4 space-y-3">
+                      <div className="h-4 w-3/4 bg-neutral-200/70 rounded" />
+                      <div className="h-3 w-1/2 bg-neutral-200/70 rounded" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : filteredEquipment.length === 0 ? (
               <div className="py-16 text-center bg-white rounded-2xl border border-dashed border-outline-variant/60 shadow-xs">
                 <span className="material-symbols-outlined text-4xl text-outline mb-2">inventory_2</span>
                 <h3 className="text-base font-bold text-on-surface">Không tìm thấy thiết bị nào trong kho</h3>
@@ -794,7 +843,6 @@ function OwnerManagementContent() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {filteredEquipment.map((item) => {
-                  const isCustom = item.id.startsWith("custom-") || (item.dbId !== undefined && item.dbId > 16);
                   const isLent = item.status === "LENT_OUT";
                   const itemPendingOrders = orders.filter(
                     (o) =>
@@ -891,7 +939,7 @@ function OwnerManagementContent() {
                           <span>Xem trên Chợ</span>
                         </Link>
                         <Link
-                          href="/create-listing"
+                          href={`/create-listing?editId=${encodeURIComponent(String(item.dbId ?? item.id))}`}
                           className="py-2 px-3 rounded-lg border border-outline-variant/50 text-on-surface font-semibold text-xs hover:bg-neutral-50 transition-colors text-center whitespace-nowrap cursor-pointer flex items-center gap-1"
                         >
                           <span className="material-symbols-outlined text-[15px]">edit</span>
@@ -975,7 +1023,14 @@ function OwnerManagementContent() {
 
             {/* Rental Cards Pipeline */}
             <section className="space-y-6">
-              {filteredOrders.map((order) => {
+              {isLoadingOrders && (
+                <div className="bg-white/95 rounded-2xl p-6 border border-outline-variant/40 animate-pulse space-y-3">
+                  <div className="h-4 w-48 bg-neutral-200/70 rounded" />
+                  <div className="h-5 w-2/3 bg-neutral-200/70 rounded" />
+                  <div className="h-3 w-1/2 bg-neutral-200/70 rounded" />
+                </div>
+              )}
+              {!isLoadingOrders && filteredOrders.map((order) => {
                 const isReturnPending = order.status === "Return Pending";
                 const isPending = order.status === "Pending";
                 const isConfirmed = order.status === "Confirmed";
@@ -1042,15 +1097,34 @@ function OwnerManagementContent() {
                       <div className="lg:col-span-4 space-y-3.5 border-t lg:border-t-0 lg:border-l lg:border-r border-outline-variant/30 lg:px-6 pt-4 lg:pt-0">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-3">
-                            <img
-                              alt={order.renterName}
-                              className="w-10 h-10 rounded-full object-cover border border-outline-variant/50 cursor-pointer hover:ring-2 hover:ring-secondary transition-all" onClick={() => { window.location.href = `/users/${encodeURIComponent(order.renterName)}`; }} title={`Xem hồ sơ ${order.renterName}`}
-                              src={order.renterAvatar}
-                            />
+                            <Link
+                              href={
+                                order.renterId
+                                  ? `/users/${order.renterId}`
+                                  : `/users/${encodeURIComponent(order.renterName)}`
+                              }
+                              title={`Xem hồ sơ ${order.renterName}`}
+                              className="shrink-0"
+                            >
+                              <img
+                                alt={order.renterName}
+                                className="w-10 h-10 rounded-full object-cover border border-outline-variant/50 cursor-pointer hover:ring-2 hover:ring-secondary transition-all"
+                                src={order.renterAvatar}
+                              />
+                            </Link>
                             <div>
                               <div className="flex items-center gap-1.5">
                                 <span className="font-bold text-body-md text-primary">
-                                  <Link href={`/users/${encodeURIComponent(order.renterName)}`} className="hover:text-secondary transition-colors">{order.renterName}</Link>
+                                  <Link
+                                    href={
+                                      order.renterId
+                                        ? `/users/${order.renterId}`
+                                        : `/users/${encodeURIComponent(order.renterName)}`
+                                    }
+                                    className="hover:text-secondary transition-colors"
+                                  >
+                                    {order.renterName}
+                                  </Link>
                                 </span>
                                 <span className="material-symbols-outlined text-emerald-600 text-[16px] fill-icon">
                                   verified
@@ -1139,7 +1213,7 @@ function OwnerManagementContent() {
                             <div className="grid grid-cols-2 gap-2">
                               <button
                                 type="button"
-                                onClick={() => handleApprove(order.id)}
+                                onClick={() => void handleApprove(order)}
                                 className="h-11 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-body-sm transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 <span className="material-symbols-outlined text-[18px]">check</span>
@@ -1147,7 +1221,7 @@ function OwnerManagementContent() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleDecline(order.id)}
+                                onClick={() => void handleDecline(order)}
                                 className="h-11 px-3 rounded-xl bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 font-semibold text-body-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                               >
                                 <span className="material-symbols-outlined text-[18px]">close</span>
@@ -1180,7 +1254,7 @@ function OwnerManagementContent() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => alert(`Ngăn tủ Smart Locker: #A-08 tại Trạm Trung tâm Campus`)}
+                                  onClick={() => setDetailModalOrder(order)}
                                   className="h-10 px-3 rounded-xl bg-white hover:bg-neutral-100 border border-outline-variant/60 text-sm font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                                 >
                                   <span className="material-symbols-outlined text-[16px]">pin_drop</span>
@@ -1194,7 +1268,7 @@ function OwnerManagementContent() {
                             <>
                               <button
                                 type="button"
-                                onClick={() => alert(`Đang xem dữ liệu hành trình của đơn ${order.id}.`)}
+                                onClick={() => setDetailModalOrder(order)}
                                 className="w-full h-11 px-4 rounded-xl bg-white hover:bg-neutral-100 border border-outline-variant/60 text-primary font-semibold text-body-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
                               >
                                 <span className="material-symbols-outlined text-[18px]">receipt_long</span>
@@ -1214,14 +1288,52 @@ function OwnerManagementContent() {
                             </>
                           )}
 
-                          {isDisputed && (
+                          {isDisputed && !order.dbLoanId && (
                             <button
                               type="button"
-                              onClick={() => alert(`Vụ việc ${order.disputeCaseId}: Ban kiểm định đang xử lý hòa giải.`)}
+                              onClick={() => setDetailModalOrder(order)}
                               className="w-full h-11 px-4 rounded-xl bg-primary hover:bg-neutral-800 text-white font-semibold text-body-sm transition-all shadow-xs flex items-center justify-center gap-2 cursor-pointer"
                             >
                               <span className="material-symbols-outlined text-[18px]">gavel</span>
                               <span>Xem hồ sơ tranh chấp</span>
+                            </button>
+                          )}
+
+                          {order.status === "Completed" && (
+                            order.hasReviewed ? (
+                              <div className="w-full h-10 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-body-sm font-semibold flex items-center justify-center gap-1.5">
+                                <span className="material-symbols-outlined text-[16px]">check_circle</span>
+                                <span>Đã đánh giá người thuê</span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setReviewOrder(order)}
+                                className="w-full h-10 px-4 rounded-xl border border-amber-300 bg-amber-50/70 hover:bg-amber-100 text-amber-900 font-semibold text-body-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                              >
+                                <span className="material-symbols-outlined text-[17px] fill-icon text-amber-500">
+                                  star
+                                </span>
+                                <span>Đánh giá người thuê</span>
+                              </button>
+                            )
+                          )}
+
+                          {order.dbLoanId && (
+                            <button
+                              type="button"
+                              onClick={() => setIssueOrder(order)}
+                              className="w-full h-10 px-4 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 font-semibold text-body-sm transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[17px]">
+                                report_problem
+                              </span>
+                              <span>
+                                Hồ sơ sự cố
+                                {issueCountsByLoan[order.dbLoanId]
+                                  ? ` (${issueCountsByLoan[order.dbLoanId]})`
+                                  : ""}
+                              </span>
                             </button>
                           )}
                         </div>
@@ -1356,12 +1468,75 @@ function OwnerManagementContent() {
             <button
               type="button"
               onClick={() => {
-                alert("Đã gửi mã PIN tủ Smart Locker tới người mượn.");
+                setActionNotice(
+                  `Mã Smart Locker của đơn ${lockerPinModalOrder.id} (849-204) đã sẵn sàng để gửi tới ${lockerPinModalOrder.renterName}.`
+                );
                 setLockerPinModalOrder(null);
               }}
               className="w-full py-2.5 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800 cursor-pointer"
             >
-              Xác nhận gửi mã PIN
+              Xác nhận cấp mã PIN
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Detail Modal */}
+      {detailModalOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-black/10 animate-fadeIn space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-outline-variant/20">
+              <h4 className="font-bold text-primary">Chi tiết đơn {detailModalOrder.id}</h4>
+              <button
+                type="button"
+                onClick={() => setDetailModalOrder(null)}
+                className="text-outline hover:text-black cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <div className="space-y-2.5 text-sm text-on-surface-variant">
+              <div className="flex justify-between gap-2">
+                <span>Thiết bị:</span>
+                <span className="font-semibold text-primary text-right">{detailModalOrder.itemTitle}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Người thuê:</span>
+                <span className="font-semibold text-primary text-right">{detailModalOrder.renterName}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Trạng thái:</span>
+                <span className="font-semibold text-primary text-right">{detailModalOrder.statusText}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Thời gian thuê:</span>
+                <span className="font-semibold text-primary text-right">{detailModalOrder.dates}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Điểm bàn giao:</span>
+                <span className="font-semibold text-primary text-right">{detailModalOrder.pickupInfo}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Doanh thu dự kiến:</span>
+                <span className="font-semibold text-emerald-700 text-right">{formatVnd(detailModalOrder.payoutAmount)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span>Ký quỹ Escrow:</span>
+                <span className="font-semibold text-primary text-right">{formatVnd(detailModalOrder.depositAmount)}</span>
+              </div>
+              {detailModalOrder.disputeCaseId && (
+                <div className="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs">
+                  Mã hồ sơ: <strong>{detailModalOrder.disputeCaseId}</strong>
+                  {detailModalOrder.disputeNote ? ` • ${detailModalOrder.disputeNote}` : ""}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDetailModalOrder(null)}
+              className="w-full py-2.5 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800 cursor-pointer"
+            >
+              Đóng
             </button>
           </div>
         </div>
@@ -1373,13 +1548,34 @@ function OwnerManagementContent() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl border border-black/10 animate-fadeIn">
             <div className="flex items-center justify-between pb-4 border-b border-outline-variant/20">
               <div className="flex items-center gap-3">
-                <img
-                  alt={messageRenter.renterName}
-                  className="w-10 h-10 rounded-full object-cover"
-                  src={messageRenter.renterAvatar} onClick={() => { window.location.href = `/users/${encodeURIComponent(messageRenter.renterName)}`; }}
-                />
+                <Link
+                  href={
+                    messageRenter.renterId
+                      ? `/users/${messageRenter.renterId}`
+                      : `/users/${encodeURIComponent(messageRenter.renterName)}`
+                  }
+                  className="shrink-0"
+                >
+                  <img
+                    alt={messageRenter.renterName}
+                    className="w-10 h-10 rounded-full object-cover hover:ring-2 hover:ring-secondary transition-all"
+                    src={messageRenter.renterAvatar}
+                  />
+                </Link>
                 <div>
-                  <h4 className="font-bold text-primary">Nhắn tin cho <Link href={`/users/${encodeURIComponent(messageRenter.renterName)}`} className="hover:text-secondary transition-colors">{messageRenter.renterName}</Link></h4>
+                  <h4 className="font-bold text-primary">
+                    Liên hệ{" "}
+                    <Link
+                      href={
+                        messageRenter.renterId
+                          ? `/users/${messageRenter.renterId}`
+                          : `/users/${encodeURIComponent(messageRenter.renterName)}`
+                      }
+                      className="hover:text-secondary transition-colors"
+                    >
+                      {messageRenter.renterName}
+                    </Link>
+                  </h4>
                   <p className="text-xs text-outline">{messageRenter.id} • {messageRenter.itemTitle}</p>
                 </div>
               </div>
@@ -1397,13 +1593,33 @@ function OwnerManagementContent() {
 
             <div className="py-4">
               {messageSent ? (
-                <div className="p-4 rounded-xl bg-emerald-50 text-emerald-900 text-sm">
-                  ✓ Tin nhắn đã được gửi! {messageRenter.renterName} sẽ nhận được thông báo.
+                <div className="p-4 rounded-xl bg-surface-container-low text-on-surface text-sm space-y-3">
+                  <p>
+                    Chat trực tiếp trong ứng dụng đang phát triển. Bạn có thể gửi email trực tiếp hoặc mở hồ sơ người thuê:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {messageRenter.renterEmail && (
+                      <a
+                        href={`mailto:${messageRenter.renterEmail}?subject=${encodeURIComponent(`[UniLend] Trao đổi đơn ${messageRenter.id} - ${messageRenter.itemTitle}`)}&body=${encodeURIComponent(messageContent)}`}
+                        className="px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-neutral-800"
+                      >
+                        Mở Email gửi ngay
+                      </a>
+                    )}
+                    {messageRenter.renterId && (
+                      <Link
+                        href={`/users/${messageRenter.renterId}`}
+                        className="px-4 py-2 rounded-lg border border-outline-variant text-xs font-semibold text-primary hover:bg-white"
+                      >
+                        Xem hồ sơ người thuê
+                      </Link>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
                   <label className="block text-xs font-semibold text-outline uppercase tracking-wider mb-2">
-                    Nội dung tin nhắn gửi người thuê
+                    Nội dung liên hệ người thuê
                   </label>
                   <textarea
                     rows={4}
@@ -1412,6 +1628,11 @@ function OwnerManagementContent() {
                     placeholder={`Chào ${messageRenter.renterName}, mình muốn trao đổi về thông tin nhận thiết bị...`}
                     className="w-full p-3 rounded-xl border border-outline-variant text-sm focus:border-black focus:ring-1 focus:ring-black"
                   />
+                  {messageRenter.renterEmail && (
+                    <p className="text-[11px] text-outline mt-1.5">
+                      Email người thuê: <span className="font-medium text-on-surface">{messageRenter.renterEmail}</span>
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -1437,13 +1658,42 @@ function OwnerManagementContent() {
                   }}
                   className="px-5 py-2 rounded-lg bg-black text-white text-sm font-semibold hover:bg-neutral-800 cursor-pointer"
                 >
-                  Gửi tin nhắn
+                  Chuẩn bị liên hệ
                 </button>
               )}
             </div>
           </div>
         </div>
       )}
+
+      <LoanReviewModal
+        open={Boolean(reviewOrder)}
+        loanId={reviewOrder?.dbLoanId ?? null}
+        displayOrderId={reviewOrder?.id}
+        itemTitle={reviewOrder?.itemTitle ?? ""}
+        targetName={reviewOrder?.renterName ?? "Người thuê"}
+        onClose={() => setReviewOrder(null)}
+        onSuccess={(loanId) => {
+          setOrders((prev) =>
+            prev.map((o) =>
+              (loanId && o.dbLoanId === loanId) || o.id === reviewOrder?.id
+                ? { ...o, hasReviewed: true, canReview: false }
+                : o
+            )
+          );
+        }}
+      />
+
+      <LoanIssueModal
+        open={Boolean(issueOrder?.dbLoanId)}
+        loanId={issueOrder?.dbLoanId ?? null}
+        itemTitle={issueOrder?.itemTitle ?? ""}
+        currentUserId={user?.id}
+        onClose={() => setIssueOrder(null)}
+        onChanged={() => {
+          void refreshIssueCounts();
+        }}
+      />
 
       {/* Footer */}
       <footer className="docked full-width bottom bg-white border-t border-outline-variant/30 mt-auto">
@@ -1454,21 +1704,18 @@ function OwnerManagementContent() {
             </span>
             <span className="hidden sm:inline-block text-outline-variant">|</span>
             <p className="text-body-sm text-on-surface-variant">
-              © 2025 UNILEND.™ Hệ thống cho thuê thiết bị học tập Peer-to-Peer. Bảo lưu mọi quyền.
+              © 2026 UNILEND.™ Hệ thống cho thuê thiết bị học tập Peer-to-Peer. Bảo lưu mọi quyền.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-6 text-label-md">
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#terms">
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#terms">
               Điều khoản dịch vụ
             </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#privacy">
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#privacy">
               Chính sách bảo mật
             </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#guarantee">
-              Bảo hiểm chủ thiết bị
-            </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#dispute">
-              Giải quyết tranh chấp
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#safety">
+              An toàn &amp; Giải quyết tranh chấp
             </Link>
           </div>
         </div>

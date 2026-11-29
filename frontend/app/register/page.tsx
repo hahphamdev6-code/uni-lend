@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { useAuth } from "../auth-context";
-import { AppHeader } from "../app-header";
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -105,10 +104,7 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col justify-between text-[#0b1c30] text-[14px] leading-[22px] antialiased relative">
-      {/* Synchronized Header */}
-      <AppHeader />
-
+    <div className="flex-1 flex flex-col justify-between text-[#0b1c30] text-[14px] leading-[22px] antialiased relative">
       {/* Main Viewport: Centered Registration Card with High Breathing Room */}
       <main className="flex-1 flex items-center justify-center px-4 py-12 sm:py-16 relative">
         {/* Soft decorative radial backing matching Home page */}
@@ -300,14 +296,14 @@ export default function RegisterPage() {
                   Tôi đồng ý với{" "}
                   <Link
                     className="text-[#0b1c30] font-medium underline underline-offset-2 hover:text-black transition-colors"
-                    href="/"
+                    href="/policies#terms"
                   >
                     Điều khoản dịch vụ
                   </Link>{" "}
                   và{" "}
                   <Link
                     className="text-[#0b1c30] font-medium underline underline-offset-2 hover:text-black transition-colors"
-                    href="/"
+                    href="/policies#privacy"
                   >
                     Chính sách bảo mật
                   </Link>
@@ -341,47 +337,6 @@ export default function RegisterPage() {
             </button>
           </form>
 
-          {/* Elegant Line Divider */}
-          <div className="relative my-6 flex items-center justify-center">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-[#c6c6cd]/30" />
-            </div>
-            <div className="relative bg-white px-3">
-              <span className="text-[11px] leading-[16px] font-semibold uppercase tracking-wider text-[#76777d]">
-                HOẶC ĐĂNG KÝ BẰNG
-              </span>
-            </div>
-          </div>
-
-          {/* Social Authentication: Google SSO */}
-          <div>
-            <button
-              type="button"
-              className="w-full h-11 rounded-lg border border-[#c6c6cd]/70 bg-white hover:bg-[#eff4ff] text-[13px] leading-[18px] tracking-[0.02em] font-semibold text-[#0b1c30] flex items-center justify-center gap-2.5 transition-colors duration-150 hover:border-[#76777d] cursor-pointer"
-            >
-              {/* Authentic Multicolor Google G */}
-              <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24">
-                <path
-                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                  fill="#4285F4"
-                />
-                <path
-                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.26 21.36 7.33 24 12 24z"
-                  fill="#34A853"
-                />
-                <path
-                  d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.17 0 9.99 0 12s.45 3.83 1.25 5.42l4.03-3.15z"
-                  fill="#FBBC05"
-                />
-                <path
-                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.33 0 3.26 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                  fill="#EA4335"
-                />
-              </svg>
-              <span>Tiếp tục với Google Edu</span>
-            </button>
-          </div>
-
           {/* Card Sub-Footer: Switch to Sign In */}
           <div className="mt-6 text-center">
             <p className="text-[12px] leading-[18px] text-[#45464d]">
@@ -414,27 +369,21 @@ export default function RegisterPage() {
           <div className="flex flex-wrap items-center gap-6">
             <Link
               className="text-[11px] leading-[16px] font-semibold text-[#45464d] hover:text-[#0b1c30] transition-colors duration-150"
-              href="/"
+              href="/policies#privacy"
             >
               Chính sách bảo mật
             </Link>
             <Link
               className="text-[11px] leading-[16px] font-semibold text-[#45464d] hover:text-[#0b1c30] transition-colors duration-150"
-              href="/"
+              href="/policies#terms"
             >
               Điều khoản dịch vụ
             </Link>
             <Link
               className="text-[11px] leading-[16px] font-semibold text-[#45464d] hover:text-[#0b1c30] transition-colors duration-150"
-              href="/"
+              href="/policies#safety"
             >
               An toàn &amp; Bảo hiểm
-            </Link>
-            <Link
-              className="text-[11px] leading-[16px] font-semibold text-[#45464d] hover:text-[#0b1c30] transition-colors duration-150"
-              href="/"
-            >
-              Trạng thái hệ thống
             </Link>
           </div>
         </div>

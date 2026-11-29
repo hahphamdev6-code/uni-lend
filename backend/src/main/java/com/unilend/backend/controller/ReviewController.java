@@ -3,6 +3,7 @@ package com.unilend.backend.controller;
 import com.unilend.backend.common.response.ApiResponse;
 import com.unilend.backend.common.response.PageResponse;
 import com.unilend.backend.common.security.CurrentUserService;
+import com.unilend.backend.dto.review.ItemReviewSummaryResponse;
 import com.unilend.backend.dto.review.ReviewRequest;
 import com.unilend.backend.dto.review.ReviewResponse;
 import com.unilend.backend.entity.User;
@@ -58,5 +59,26 @@ public class ReviewController {
             @PathVariable Long id,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         return ApiResponse.ok(reviewService.getReviewsByUserId(id, pageable));
+    }
+
+    @GetMapping({
+            "/api/items/{id}/reviews",
+            "/items/{id}/reviews"
+    })
+    public ApiResponse<PageResponse<ReviewResponse>> getItemReviews(
+            @PathVariable Long id,
+            @RequestParam(required = false) Integer rating,
+            @RequestParam(required = false) Boolean hasComment,
+            @RequestParam(required = false) String keyword,
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
+        return ApiResponse.ok(reviewService.getReviewsByItemId(id, rating, hasComment, keyword, pageable));
+    }
+
+    @GetMapping({
+            "/api/items/{id}/reviews/summary",
+            "/items/{id}/reviews/summary"
+    })
+    public ApiResponse<ItemReviewSummaryResponse> getItemReviewSummary(@PathVariable Long id) {
+        return ApiResponse.ok(reviewService.getItemReviewSummary(id));
     }
 }

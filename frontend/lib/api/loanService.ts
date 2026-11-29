@@ -29,9 +29,28 @@ export const loanService = {
     config?: Pick<AxiosRequestConfig, "signal">,
   ): Promise<PageResponse<Loan>> {
     const response = await apiClient.get<ApiResponse<PageResponse<Loan>>>(
-      "/loan-requests/incoming",
+      "/api/loan-requests/incoming",
       { ...config, params },
     );
+    return response.data.data;
+  },
+
+  async listOverdue(
+    params: { page?: number; size?: number } = {},
+    config?: Pick<AxiosRequestConfig, "signal">,
+  ): Promise<PageResponse<Loan>> {
+    const response = await apiClient.get<ApiResponse<PageResponse<Loan>>>(
+      "/api/loan-requests/overdue",
+      { ...config, params },
+    );
+    return response.data.data;
+  },
+
+  async getById(
+    id: number,
+    config?: Pick<AxiosRequestConfig, "signal">,
+  ): Promise<Loan> {
+    const response = await apiClient.get<ApiResponse<Loan>>(`/loan-requests/${id}`, config);
     return response.data.data;
   },
 

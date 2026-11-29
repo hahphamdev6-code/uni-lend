@@ -61,7 +61,7 @@ class AuthServiceTest {
                 .thenReturn("signed-token");
 
         AuthResponse response = authService.register(
-                new RegisterRequest(" PERSON@example.test ", "password123", " Person "));
+                new RegisterRequest(" PERSON@example.test ", "password123", " Person ", null, null));
 
         assertEquals("person@example.test", response.email());
         assertEquals("Person", response.fullName());
@@ -77,7 +77,7 @@ class AuthServiceTest {
         when(userRepository.existsByEmail("person@example.test")).thenReturn(true);
 
         BusinessException exception = assertThrows(BusinessException.class, () -> authService.register(
-                new RegisterRequest("PERSON@example.test", "password123", "Person")));
+                new RegisterRequest("PERSON@example.test", "password123", "Person", null, null)));
 
         assertEquals(ErrorCode.CONFLICT, exception.getErrorCode());
     }

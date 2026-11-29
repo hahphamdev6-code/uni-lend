@@ -1,13 +1,17 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AppHeader } from "../app-header";
+import { itemService } from "../../lib/api/itemService";
 import { loanService } from "../../lib/api/loanService";
+import type { Loan } from "../../lib/api/types";
 import {
+  calculateRentalDays,
+  findRentalItemById,
   formatVnd,
-  getRentalItemById,
+  mapBackendItemToRentalListing,
+  RENTAL_ITEMS,
   updateCustomLoanStatus,
   type RentalListingItem,
 } from "../rental-catalog";
@@ -65,27 +69,61 @@ type PhotoEvidence = {
   timestamp: string;
 };
 
-const DEFAULT_PHOTOS: PhotoEvidence[] = [
-  {
-    id: "p1",
-    filename: "body_sensor_check.jpg",
-    url: "https://lh3.googleusercontent.com/aida-public/AB6AXuA0f9XkSi2fMnzGhEEeeHxuGc0h5EsaUS5VmLBA_e_UuA_dBDMF9wABKskJUCuSb7deDSNizHr_ZepBzLSD9iOHG2jheoqNssyHNsGq17-OF7LneOOiUdqYnq7FMtLwT2WU0sdZ5fvME8S23SVlF9D64g3Jo4NgeTwsm4z6GDjNqeBhMoJLbtxdxzES8qZVH-DI12YmtXpjIZpxb00p_7eaIhdkvMu9juS9sXGLdvjF3dnTGT01Jminwg",
-    timestamp: "Đã gắn dấu thời gian (Hôm nay)",
-  },
-  {
-    id: "p2",
-    filename: "packed_pelican_kit.jpg",
-    url: "https://lh3.googleusercontent.com/aida-public/AB6AXuAvXdXtoJUPXPOaAbqfVInxxX6Q2mPS1U2JLGdHvqEkrdNnsI9C3OgVr7Ag_syvXoK4zE5jAHmBgbVppS4K36S-N-19kN4EqeMCfLWrkkZ-dEnCi4eXunemBZJZvTxuHViXIA11hORyaeIA5RfjAY6Fp2mbR1n0RLxUfKmrLaqfcCyQ8zCRgOEieV7M8zkMXXOomZ8epGx8zYp_zn1FgeduOJlPK8VgpEo6Tj2SzN83kZFVfKYXxJpVTQ",
-    timestamp: "Đã gắn dấu thời gian (Hôm nay)",
-  },
-];
-
 function ReturnYourItemContent() {
   const searchParams = useSearchParams();
-  const orderId = searchParams.get("orderId") || "#UL-849204";
-  const itemId = searchParams.get("itemId") || "sony-a7-iv";
+  const loanIdParam = searchParams.get("loanId");
+  const orderId = searchParams.get("orderId") || (loanIdParam ? `#UL-${loanIdParam}` : "#UL-849204");
+  const explicitItemId = searchParams.get("itemId");
 
-  const item: RentalListingItem = useMemo(() => getRentalItemById(itemId), [itemId]);
+  const [liveLoan, setLiveLoan] = useState<Loan | null>(null);
+  const rawLoanSource = loanIdParam || orderId;
+  const parsedLoanId = parseInt(rawLoanSource.replace(/[^0-9]/g, ""), 10);
+  const hasNumericLoanId = Number.isFinite(parsedLoanId) && parsedLoanId > 0;
+  const [isLoadingLoan, setIsLoadingLoan] = useState<boolean>(hasNumericLoanId);
+
+  const effectiveItemId = explicitItemId || (liveLoan?.item?.id ? String(liveLoan.item.id) : "sony-a7-iv");
+  const catalogItem = useMemo(() => findRentalItemById(effectiveItemId), [effectiveItemId]);
+  const [liveItem, setLiveItem] = useState<RentalListingItem | null>(null);
+  const numericItemId = catalogItem?.dbId ?? Number(effectiveItemId);
+  const hasNumericItemId = Number.isFinite(numericItemId) && numericItemId > 0;
+  const [isLoadingItem, setIsLoadingItem] = useState<boolean>(hasNumericItemId);
+  const item: RentalListingItem = liveItem ?? catalogItem ?? RENTAL_ITEMS[0];
+
+  useEffect(() => {
+    if (!hasNumericItemId) return;
+    let active = true;
+    itemService
+      .getById(numericItemId)
+      .then((dbItem) => {
+        if (active && dbItem?.title) {
+          setLiveItem(mapBackendItemToRentalListing(dbItem));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingItem(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasNumericItemId, numericItemId]);
+
+  useEffect(() => {
+    if (!hasNumericLoanId) return;
+    let active = true;
+    loanService
+      .getById(parsedLoanId)
+      .then((loan) => {
+        if (active) setLiveLoan(loan);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsLoadingLoan(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hasNumericLoanId, parsedLoanId]);
 
   const initialChecklist = useMemo<ChecklistItem[]>(() => {
     if (item.includedInKit && item.includedInKit.length > 0) {
@@ -112,11 +150,26 @@ function ReturnYourItemContent() {
   // Form states (3 phương thức hoàn trả tại Hà Nội)
   const [handoverMethod, setHandoverMethod] = useState<"smart_hub" | "meetup" | "courier">("smart_hub");
   const [timeWindow, setTimeWindow] = useState<"afternoon" | "evening">("evening");
-  const [checklist, setChecklist] = useState<ChecklistItem[]>(initialChecklist);
-  const [photos, setPhotos] = useState<PhotoEvidence[]>(initialPhotos);
-  const [note, setNote] = useState(
-    `Chào ${item.ownerName}, thiết bị ${item.title} hoạt động hoàn hảo trong suốt quá trình mượn. Mình đã vệ sinh sạch sẽ và đóng gói đầy đủ phụ kiện chuẩn bị bàn giao lại.`
-  );
+  const [checklistOverride, setChecklistOverride] = useState<ChecklistItem[] | null>(null);
+  const checklist = checklistOverride ?? initialChecklist;
+  const setChecklist = (updater: ChecklistItem[] | ((prev: ChecklistItem[]) => ChecklistItem[])) => {
+    setChecklistOverride((prev) => {
+      const base = prev ?? initialChecklist;
+      return typeof updater === "function" ? updater(base) : updater;
+    });
+  };
+  const [photosOverride, setPhotosOverride] = useState<PhotoEvidence[] | null>(null);
+  const photos = photosOverride ?? initialPhotos;
+  const setPhotos = (updater: PhotoEvidence[] | ((prev: PhotoEvidence[]) => PhotoEvidence[])) => {
+    setPhotosOverride((prev) => {
+      const base = prev ?? initialPhotos;
+      return typeof updater === "function" ? updater(base) : updater;
+    });
+  };
+  const defaultNote = `Chào ${item.ownerName}, thiết bị ${item.title} hoạt động hoàn hảo trong suốt quá trình mượn. Mình đã vệ sinh sạch sẽ và đóng gói đầy đủ phụ kiện chuẩn bị bàn giao lại.`;
+  const [noteOverride, setNoteOverride] = useState<string | null>(null);
+  const note = noteOverride ?? defaultNote;
+  const setNote = (val: string) => setNoteOverride(val);
 
   // Submission state
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -149,7 +202,7 @@ function ReturnYourItemContent() {
 
   const handleSubmitReturn = async () => {
     if (!allChecked) {
-      alert("Vui lòng tích xác nhận tất cả các mục trong danh sách hoàn trả trước khi gửi.");
+      setReturnError("Vui lòng tích xác nhận tất cả các mục trong danh sách hoàn trả trước khi gửi.");
       return;
     }
     setIsSubmitting(true);
@@ -157,11 +210,7 @@ function ReturnYourItemContent() {
     try {
       const numId = parseInt(orderId.replace(/[^0-9]/g, ""), 10);
       if (!isNaN(numId) && numId > 0) {
-        try {
-          await loanService.markReturned(numId);
-        } catch {
-          // Fallback to local synchronized ledger if backend is offline
-        }
+        await loanService.markReturned(numId);
       }
       updateCustomLoanStatus(orderId, "Completed");
       setSubmitted(true);
@@ -169,22 +218,42 @@ function ReturnYourItemContent() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Xác nhận trả đồ thất bại. Vui lòng kiểm tra lại.";
       setReturnError(msg);
-      alert(`Lỗi hoàn trả: ${msg}`);
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const rentalDays = liveLoan
+    ? calculateRentalDays(liveLoan.borrowFrom, liveLoan.dueDate, 3)
+    : 3;
+  const dueDateDisplay = liveLoan?.dueDate
+    ? new Date(`${liveLoan.dueDate}T00:00:00`).toLocaleDateString("vi-VN", {
+        weekday: "long",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      })
+    : new Date().toLocaleDateString("vi-VN", {
+        weekday: "long",
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      });
   const depositAmount = item.securityDeposit ?? 1000000;
   const courierFee = handoverMethod === "courier" ? 25000 : 0;
   const estimatedRefund = depositAmount - courierFee;
-  const initialRentalTotal = item.pricePerDay * 3 + 25000;
+  const initialRentalTotal = item.pricePerDay * rentalDays + 25000;
+
+  if (isLoadingLoan || isLoadingItem) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#fafafd]">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
 
   return (
-    <div className="bg-[#fafafd] text-on-surface font-sans antialiased min-h-screen flex flex-col selection:bg-rose-100 selection:text-black">
-      {/* Synchronized Header */}
-      <AppHeader />
-
+    <div className="bg-[#fafafd] text-on-surface font-sans antialiased flex-1 flex flex-col selection:bg-rose-100 selection:text-black">
       {/* Main Content Canvas */}
       <main className="flex-grow w-full max-w-[1360px] mx-auto px-6 lg:px-12 py-8">
         {/* Breadcrumb & Status Navigation */}
@@ -351,7 +420,7 @@ function ReturnYourItemContent() {
                       <span>
                         Thời hạn trả:{" "}
                         <strong className="text-on-surface font-medium">
-                          Thứ Hai, 27/10/2025 lúc 18:00
+                          {dueDateDisplay} lúc 18:00
                         </strong>
                       </span>
                     </div>
@@ -760,7 +829,7 @@ function ReturnYourItemContent() {
               {/* Financial Breakdown Ledger */}
               <div className="mt-5 space-y-3 pb-5 border-b border-surface-container text-body-md">
                 <div className="flex items-center justify-between text-on-surface-variant">
-                  <span>Tiền thuê ban đầu (3 Ngày)</span>
+                  <span>Tiền thuê ban đầu ({rentalDays} Ngày)</span>
                   <span className="font-medium text-on-surface">
                     {formatVnd(initialRentalTotal)} <span className="text-xs text-emerald-700 font-semibold">(Đã thanh toán)</span>
                   </span>
@@ -830,6 +899,14 @@ function ReturnYourItemContent() {
               </div>
 
               {/* CTA Buttons */}
+              {returnError && (
+                <div
+                  role="alert"
+                  className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"
+                >
+                  {returnError}
+                </div>
+              )}
               <div className="mt-6 space-y-3">
                 <button
                   type="button"
@@ -920,20 +997,14 @@ function ReturnYourItemContent() {
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-label-md">
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#terms">
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#terms">
               Điều khoản dịch vụ
             </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#privacy">
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#privacy">
               Chính sách bảo mật
             </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#guarantee">
-              Bảo đảm hoàn trả
-            </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#security">
-              Xác thực an toàn
-            </Link>
-            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/#dispute">
-              Giải quyết tranh chấp
+            <Link className="text-on-surface-variant hover:text-on-surface transition-colors" href="/policies#safety">
+              An toàn &amp; Bảo hiểm
             </Link>
           </div>
         </div>

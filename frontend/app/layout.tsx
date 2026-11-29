@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { AuthProvider } from "./auth-context";
+import { AppShell } from "./app-shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "UNILEND.™ — Nền Tảng Cho Thuê & Chia Sẻ Thiết Bị Sinh Viên",
+  title: "UniLend",
   description:
-    "Khám phá và thuê các thiết bị công nghệ, máy ảnh, dụng cụ học tập chất lượng cao từ cộng đồng sinh viên đã xác thực. Tiết kiệm chi phí, bảo vệ bởi SafeGuarantee™.",
+    "Nền tảng thuê và chia sẻ thiết bị sinh viên đã xác thực.",
 };
 
 export default function RootLayout({
@@ -14,7 +15,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html className="scroll-smooth" lang="vi">
+    <html lang="vi">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -31,8 +32,10 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="font-sans text-[#0D0E12] antialiased selection:bg-rose-100 selection:text-black flex flex-col min-h-screen overflow-x-hidden">
-        <AuthProvider>{children}</AuthProvider>
+      <body className="font-sans text-[#0D0E12] antialiased selection:bg-rose-100 selection:text-black flex flex-col min-h-screen overflow-x-clip">
+        <AuthProvider>
+          <AppShell>{children}</AppShell>
+        </AuthProvider>
       </body>
     </html>
   );

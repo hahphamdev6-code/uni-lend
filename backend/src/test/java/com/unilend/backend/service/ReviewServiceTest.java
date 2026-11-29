@@ -4,6 +4,7 @@ import com.unilend.backend.common.exception.BusinessException;
 import com.unilend.backend.common.exception.ErrorCode;
 import com.unilend.backend.common.exception.ResourceNotFoundException;
 import com.unilend.backend.common.response.PageResponse;
+import com.unilend.backend.dto.review.ItemReviewSummaryResponse;
 import com.unilend.backend.dto.review.ReviewRequest;
 import com.unilend.backend.dto.review.ReviewResponse;
 import com.unilend.backend.entity.Item;
@@ -11,6 +12,7 @@ import com.unilend.backend.entity.LoanRequest;
 import com.unilend.backend.entity.LoanRequest.LoanStatus;
 import com.unilend.backend.entity.Review;
 import com.unilend.backend.entity.User;
+import com.unilend.backend.repository.ItemRepository;
 import com.unilend.backend.repository.LoanRequestRepository;
 import com.unilend.backend.repository.ReviewRepository;
 import com.unilend.backend.repository.UserRepository;
@@ -43,6 +45,9 @@ class ReviewServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private ItemRepository itemRepository;
 
     @InjectMocks
     private ReviewService reviewService;
@@ -175,5 +180,41 @@ class ReviewServiceTest {
         when(reviewRepository.getAverageRatingByUserId(1L)).thenReturn(4.6666667);
 
         assertEquals(4.7, reviewService.getAverageRating(1L));
+    }
+
+    @Test
+    void getReviewsByItemId_filtersAndReturnsPagedReviews() {
+        when(itemRepository.existsById(10L)).thenReturn(true);
+        Review review = Review.builder()
+                .id(502L)
+                .loan(returnedLoan)
+                .reviewer(borrower)
+                .reviewee(owner)
+                .rating(5)
+                .comment("Máy chạy mượt")
+                .build();
+        when(reviewRepository.findItemReviews(eq(10L), eq(5), eq(true), eq("mượt"), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(review), PageRequest.of(0, 10), 1));
+
+        PageResponse<ReviewResponse> page = reviewService.getReviewsByItemId(
+                10L, 5, true, " mượt ", PageRequest.of(0, 10));
+
+        assertEquals(1, page.content().size());
+        assertEquals("Người mượn", page.content().get(0).reviewer().fullName());
+    }
+
+    @Test
+    void getItemReviewSummary_computesStarCountsAndAverage() {
+        when(itemRepository.existsById(10L)).thenReturn(true);
+        when(reviewRepository.getItemReviewStarCounts(10L))
+                .thenReturn(List.of(new Object[]{5, 3L}, new Object[]{4, 1L}));
+
+        ItemReviewSummaryResponse summary = reviewService.getItemReviewSummary(10L);
+
+        assertEquals(4L, summary.totalReviews());
+        assertEquals(4.8, summary.averageRating());
+        assertEquals(3L, summary.ratingCounts().get(5));
+        assertEquals(1L, summary.ratingCounts().get(4));
+        assertEquals(0L, summary.ratingCounts().get(1));
     }
 }

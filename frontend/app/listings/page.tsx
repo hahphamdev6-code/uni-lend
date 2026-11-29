@@ -1,1 +1,1 @@
-export { default } from "../rent/page";
+export { default, dynamic } from "../rent/page";

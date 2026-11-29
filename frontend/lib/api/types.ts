@@ -51,6 +51,15 @@ export interface Item {
   id: number;
   title: string;
   description: string | null;
+  brand?: string | null;
+  condition?: string | null;
+  location?: string | null;
+  handoverMethod?: string | null;
+  handoverInstructions?: string | null;
+  pricePerDay?: number | null;
+  securityDeposit?: number | null;
+  minRentalDays?: number | null;
+  maxRentalDays?: number | null;
   imageUrls?: string[];
   images?: ItemImage[];
   status: ItemStatus;
@@ -77,6 +86,15 @@ export interface ItemInput {
   description?: string;
   categoryId?: number;
   status?: "AVAILABLE" | "UNAVAILABLE";
+  brand?: string;
+  condition?: string;
+  location?: string;
+  handoverMethod?: string;
+  handoverInstructions?: string;
+  pricePerDay?: number;
+  securityDeposit?: number;
+  minRentalDays?: number;
+  maxRentalDays?: number;
 }
 
 export type LoanStatus =
@@ -92,6 +110,11 @@ export interface Loan {
   item: {
     id: number;
     title: string;
+    pricePerDay?: number | null;
+    securityDeposit?: number | null;
+    imageUrl?: string | null;
+    categoryName?: string | null;
+    location?: string | null;
   };
   borrower: {
     id: number;
@@ -125,6 +148,13 @@ export interface BookedPeriod {
   status: LoanStatus;
 }
 
+export interface ReviewUserSummary {
+  id: number;
+  fullName: string;
+  university?: string | null;
+  avatarUrl?: string | null;
+}
+
 export interface Review {
   id: number;
   loanId: number | null;
@@ -132,15 +162,15 @@ export interface Review {
   itemTitle: string | null;
   rating: number;
   comment: string | null;
-  reviewer: {
-    id: number;
-    fullName: string;
-  } | null;
-  reviewee: {
-    id: number;
-    fullName: string;
-  } | null;
+  reviewer: ReviewUserSummary | null;
+  reviewee: ReviewUserSummary | null;
   createdAt: string;
+}
+
+export interface ItemReviewSummary {
+  averageRating: number;
+  totalReviews: number;
+  ratingCounts: Record<string, number>;
 }
 
 export interface UserProfileResponse {

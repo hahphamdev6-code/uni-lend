@@ -33,6 +33,33 @@ public class Item extends BaseEntity {
     @Column(columnDefinition = "TEXT")
     private String description;
 
+    @Column(length = 100)
+    private String brand;
+
+    @Column(name = "item_condition", length = 30)
+    private String condition;
+
+    @Column(length = 255)
+    private String location;
+
+    @Column(name = "handover_method", length = 30)
+    private String handoverMethod;
+
+    @Column(name = "handover_instructions", length = 1000)
+    private String handoverInstructions;
+
+    @Column(name = "price_per_day")
+    private Integer pricePerDay;
+
+    @Column(name = "security_deposit")
+    private Integer securityDeposit;
+
+    @Column(name = "min_rental_days")
+    private Integer minRentalDays;
+
+    @Column(name = "max_rental_days")
+    private Integer maxRentalDays;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
     private User owner;

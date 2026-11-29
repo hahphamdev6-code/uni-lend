@@ -1,6 +1,20 @@
 import type { AxiosRequestConfig } from "axios";
 import apiClient from "./apiClient";
-import type { ApiResponse, PageResponse, Review } from "./types";
+import type {
+  ApiResponse,
+  ItemReviewSummary,
+  PageResponse,
+  Review,
+} from "./types";
+
+export interface ItemReviewListParams {
+  rating?: number;
+  hasComment?: boolean;
+  keyword?: string;
+  page?: number;
+  size?: number;
+  sort?: string;
+}
 
 export const reviewService = {
   async create(
@@ -8,7 +22,7 @@ export const reviewService = {
     input: { rating: number; comment?: string },
   ): Promise<Review> {
     const response = await apiClient.post<ApiResponse<Review>>(
-      `/loan-requests/${loanId}/reviews`,
+      `/api/loan-requests/${loanId}/reviews`,
       input,
     );
     return response.data.data;
@@ -19,7 +33,7 @@ export const reviewService = {
     config?: Pick<AxiosRequestConfig, "signal">,
   ): Promise<Review[]> {
     const response = await apiClient.get<ApiResponse<Review[]>>(
-      `/loan-requests/${loanId}/reviews`,
+      `/api/loan-requests/${loanId}/reviews`,
       config,
     );
     return response.data.data;
@@ -31,8 +45,31 @@ export const reviewService = {
     config?: Pick<AxiosRequestConfig, "signal">,
   ): Promise<PageResponse<Review>> {
     const response = await apiClient.get<ApiResponse<PageResponse<Review>>>(
-      `/users/${userId}/reviews`,
+      `/api/users/${userId}/reviews`,
       { ...config, params },
+    );
+    return response.data.data;
+  },
+
+  async listByItem(
+    itemId: number,
+    params: ItemReviewListParams = {},
+    config?: Pick<AxiosRequestConfig, "signal">,
+  ): Promise<PageResponse<Review>> {
+    const response = await apiClient.get<ApiResponse<PageResponse<Review>>>(
+      `/api/items/${itemId}/reviews`,
+      { ...config, params },
+    );
+    return response.data.data;
+  },
+
+  async getItemSummary(
+    itemId: number,
+    config?: Pick<AxiosRequestConfig, "signal">,
+  ): Promise<ItemReviewSummary> {
+    const response = await apiClient.get<ApiResponse<ItemReviewSummary>>(
+      `/api/items/${itemId}/reviews/summary`,
+      config,
     );
     return response.data.data;
   },

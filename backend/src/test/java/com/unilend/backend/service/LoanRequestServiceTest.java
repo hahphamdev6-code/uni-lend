@@ -367,10 +367,24 @@ class LoanRequestServiceTest {
     }
 
     @Test
-    void markReturned_byNonOwner_forbidden() {
+    void markReturned_byBorrower_succeeds() {
         givenLoan(LoanStatus.APPROVED);
+        item.setStatus(ItemStatus.LENT_OUT);
+        when(loanRequestRepository.existsActiveLoanOnDate(eq(10L), any(LocalDate.class))).thenReturn(false);
 
-        assertCode(ErrorCode.FORBIDDEN, () -> service.markReturned(100L, borrower));
+        LoanRequestResponse response = service.markReturned(100L, borrower);
+
+        assertEquals(LoanStatus.RETURNED, response.status());
+        assertEquals(ItemStatus.AVAILABLE, item.getStatus());
+        verify(notificationService).notify(eq(1L), eq(NotificationType.LOAN_RETURNED), anyString(), eq("/loans/100"));
+    }
+
+    @Test
+    void markReturned_byStranger_forbidden() {
+        givenLoan(LoanStatus.APPROVED);
+        User stranger = User.builder().id(3L).email("stranger@unilend.test").fullName("Người lạ").build();
+
+        assertCode(ErrorCode.FORBIDDEN, () -> service.markReturned(100L, stranger));
     }
 
     @Test

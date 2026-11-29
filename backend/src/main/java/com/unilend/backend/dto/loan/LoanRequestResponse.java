@@ -24,7 +24,22 @@ public record LoanRequestResponse(
         boolean canReview
 ) {
 
-    public record ItemSummary(Long id, String title) {
+    public record ItemSummary(
+            Long id,
+            String title,
+            Integer pricePerDay,
+            Integer securityDeposit,
+            String imageUrl,
+            String categoryName,
+            String location
+    ) {
+        public ItemSummary(Long id, String title) {
+            this(id, title, null, null, null, null, null);
+        }
+
+        public ItemSummary(Long id, String title, Integer pricePerDay, Integer securityDeposit) {
+            this(id, title, pricePerDay, securityDeposit, null, null, null);
+        }
     }
 
     public record UserSummary(Long id, String fullName, String email, String university, String avatarUrl) {
@@ -41,6 +56,10 @@ public record LoanRequestResponse(
         Item item = loan.getItem();
         User borrower = loan.getBorrower();
         User owner = item.getOwner();
+        String primaryImageUrl = (item.getImages() != null && !item.getImages().isEmpty())
+                ? item.getImages().get(0).getImageUrl()
+                : null;
+        String categoryName = item.getCategory() != null ? item.getCategory().getName() : null;
         return new LoanRequestResponse(
                 loan.getId(),
                 loan.getStatus(),
@@ -50,7 +69,15 @@ public record LoanRequestResponse(
                 loan.getRequestedAt(),
                 loan.getRespondedAt(),
                 loan.getReturnedAt(),
-                new ItemSummary(item.getId(), item.getTitle()),
+                new ItemSummary(
+                        item.getId(),
+                        item.getTitle(),
+                        item.getPricePerDay(),
+                        item.getSecurityDeposit(),
+                        primaryImageUrl,
+                        categoryName,
+                        item.getLocation()
+                ),
                 new UserSummary(
                         borrower.getId(),
                         borrower.getFullName(),

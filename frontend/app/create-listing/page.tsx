@@ -1,14 +1,19 @@
 "use client";
 
-import React, { Suspense, useId, useMemo, useRef, useState } from "react";
+import React, { Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AppHeader } from "../app-header";
+import { useSearchParams } from "next/navigation";
 import { useAuth } from "../auth-context";
+import { getAuthToken } from "../../lib/api/apiClient";
+import { categoryService } from "../../lib/api/categoryService";
 import { itemService } from "../../lib/api/itemService";
+import type { Category } from "../../lib/api/types";
 import {
   compressImageFileToDataUrl,
+  findRentalItemById,
   formatVnd,
   HANDOVER_LABELS_VI,
+  mapBackendItemToRentalListing,
   saveCustomListing,
   type CategoryTab,
   type HandoverMethod,
@@ -25,6 +30,7 @@ interface PhotoItem {
   url: string;
   alt: string;
   isCover: boolean;
+  file?: File;
 }
 
 const INITIAL_PHOTOS: PhotoItem[] = [
@@ -65,7 +71,11 @@ const CATEGORIES: {
 ];
 
 function CreateListingContent() {
-  const { user } = useAuth();
+  const { isAuthenticated, user } = useAuth();
+  const searchParams = useSearchParams();
+  const editIdParam = searchParams.get("editId");
+  const isEditMode = Boolean(editIdParam);
+  const [editingDbId, setEditingDbId] = useState<number | null>(null);
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -80,7 +90,6 @@ function CreateListingContent() {
 
   // Photos State
   const [photos, setPhotos] = useState<PhotoItem[]>(INITIAL_PHOTOS);
-  const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
 
   // Pricing & Logistics States
   const [rentalRate, setRentalRate] = useState<number>(150000);
@@ -102,8 +111,147 @@ function CreateListingContent() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
   const [publishSuccess, setPublishSuccess] = useState(false);
   const [publishedId, setPublishedId] = useState("#UL-LST-849204");
+  const [backendCategories, setBackendCategories] = useState<Category[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    categoryService
+      .listAll()
+      .then((list) => {
+        if (active) setBackendCategories(list);
+      })
+      .catch(() => {
+        // fallback to default mapping when offline
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Populate form when editing an existing listing, or restore saved draft when creating new
+  useEffect(() => {
+    let active = true;
+
+    function applyListingToForm(listing: RentalItem) {
+      setItemName(listing.title);
+      setBrand(listing.brand || "UniLend Verified");
+      setDescription(listing.summary || "");
+      setCondition(
+        listing.condition === "Fair"
+          ? "fair"
+          : listing.condition === "Good"
+            ? "good"
+            : "like_new"
+      );
+      const matchedCat = CATEGORIES.find((c) => c.tab === listing.category);
+      if (matchedCat) setCategory(matchedCat.value);
+      setRentalRate(listing.pricePerDay || 90000);
+      setDepositAmount(listing.securityDeposit ?? 600000);
+      setItemLocation(listing.location || "Bách Khoa, Hai Bà Trưng, Hà Nội");
+      if (listing.handoverMethod) setHandoverMethod(listing.handoverMethod);
+      if (listing.handoverInstructions) setHandoverInstructions(listing.handoverInstructions);
+      const listingPhotos =
+        listing.gallery && listing.gallery.length > 0
+          ? listing.gallery
+          : [{ src: listing.image, alt: listing.title }];
+      setPhotos(
+        listingPhotos.map((img, idx) => ({
+          id: `existing-photo-${idx}`,
+          url: img.src,
+          alt: img.alt || listing.title,
+          isCover: idx === 0,
+        }))
+      );
+    }
+
+    if (editIdParam) {
+      const localFound = findRentalItemById(editIdParam);
+      const numId = localFound?.dbId ?? Number(editIdParam);
+      if (Number.isFinite(numId) && numId > 0) {
+        itemService
+          .getById(numId)
+          .then((dbItem) => {
+            if (!active || !dbItem) return;
+            setEditingDbId(dbItem.id);
+            const mapped = mapBackendItemToRentalListing(dbItem);
+            applyListingToForm(mapped);
+            if (typeof dbItem.minRentalDays === "number") {
+              setMinDuration(String(dbItem.minRentalDays));
+            }
+            if (typeof dbItem.maxRentalDays === "number") {
+              setMaxDuration(String(dbItem.maxRentalDays));
+            }
+          })
+          .catch(() => {
+            if (!active) return;
+            if (localFound) {
+              applyListingToForm(localFound);
+              if (localFound.dbId) setEditingDbId(localFound.dbId);
+            } else {
+              setPublishError("Không tìm thấy thiết bị cần chỉnh sửa.");
+            }
+          });
+      } else if (localFound) {
+        queueMicrotask(() => {
+          if (!active) return;
+          applyListingToForm(localFound);
+          if (localFound.dbId) setEditingDbId(localFound.dbId);
+        });
+      }
+      return () => {
+        active = false;
+      };
+    }
+
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const rawDraft = window.localStorage.getItem("unilend_listing_draft");
+        if (rawDraft) {
+          const draft = JSON.parse(rawDraft) as Partial<{
+            itemName: string;
+            category: string;
+            brand: string;
+            description: string;
+            condition: ConditionType;
+            rentalRate: number;
+            ratePeriod: PeriodType;
+            minDuration: string;
+            maxDuration: string;
+            depositAmount: number;
+            itemLocation: string;
+            availability: AvailabilityType;
+            handoverMethod: HandoverType;
+            handoverInstructions: string;
+          }>;
+          if (draft.itemName) setItemName(draft.itemName);
+          if (draft.category) setCategory(draft.category);
+          if (draft.brand) setBrand(draft.brand);
+          if (draft.description) setDescription(draft.description);
+          if (draft.condition) setCondition(draft.condition);
+          if (typeof draft.rentalRate === "number") setRentalRate(draft.rentalRate);
+          if (draft.ratePeriod) setRatePeriod(draft.ratePeriod);
+          if (draft.minDuration) setMinDuration(draft.minDuration);
+          if (draft.maxDuration) setMaxDuration(draft.maxDuration);
+          if (typeof draft.depositAmount === "number") setDepositAmount(draft.depositAmount);
+          if (draft.itemLocation) setItemLocation(draft.itemLocation);
+          if (draft.availability) setAvailability(draft.availability);
+          if (draft.handoverMethod) setHandoverMethod(draft.handoverMethod);
+          if (draft.handoverInstructions) setHandoverInstructions(draft.handoverInstructions);
+          setToastMessage("Đã khôi phục bản nháp gần nhất của bạn.");
+        }
+      } catch {
+        // ignore storage errors
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [editIdParam]);
 
   // Derived values
   const currentCategoryMeta = useMemo(() => {
@@ -167,9 +315,7 @@ function CreateListingContent() {
       return;
     }
 
-    const newPhotos: PhotoItem[] = [];
     const filesArray = Array.from(files);
-    setUploadedFiles((prev) => [...prev, ...filesArray]);
     filesArray.forEach((file, index) => {
       void compressImageFileToDataUrl(file, 960, 0.8).then((dataUrl) => {
         setPhotos((prev) => [
@@ -179,18 +325,12 @@ function CreateListingContent() {
             url: dataUrl,
             alt: file.name,
             isCover: prev.length === 0 && index === 0,
+            file,
           },
         ]);
       });
-      if (false) newPhotos.push({
-        id: `custom-photo-${Date.now()}-${index}`,
-        url: "",
-        alt: file.name,
-        isCover: photos.length === 0 && index === 0,
-      });
     });
 
-    setPhotos((prev) => [...prev, ...newPhotos]);
     showToast(`Đã thêm ${filesArray.length} ảnh mới.`);
   };
 
@@ -222,17 +362,24 @@ function CreateListingContent() {
 
   const handlePublishSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setPublishError(null);
 
+    if (!isAuthenticated || !getAuthToken()) {
+      const msg = "Vui lòng đăng nhập tài khoản đã xác minh để đăng thiết bị cho thuê.";
+      setPublishError(msg);
+      showToast(msg);
+      return;
+    }
     if (!itemName.trim()) {
-      showToast("Vui lòng nhập tên thiết bị cho thuê.");
+      setPublishError("Vui lòng nhập tên thiết bị cho thuê.");
       return;
     }
     if (description.length < 20) {
-      showToast("Vui lòng nhập mô tả thiết bị tối thiểu 20 ký tự.");
+      setPublishError("Vui lòng nhập mô tả thiết bị tối thiểu 20 ký tự.");
       return;
     }
     if (rentalRate <= 0) {
-      showToast("Vui lòng nhập mức giá cho thuê hợp lệ.");
+      setPublishError("Vui lòng nhập mức giá cho thuê hợp lệ.");
       return;
     }
 
@@ -285,49 +432,88 @@ function CreateListingContent() {
 
     setIsPublishing(true);
     try {
-      const categoryMap: Record<string, number> = {
+      const fallbackCategoryMap: Record<string, number> = {
         electronics: 1,
-        cameras: 2,
-        tools: 3,
-        furniture: 4,
-        appliances: 5,
-        other: 6,
-        fitness: 7,
-        outdoors: 8,
+        cameras: 1,
+        appliances: 2,
+        furniture: 3,
+        tools: 4,
+        outdoors: 5,
+        fitness: 6,
+        other: 7,
       };
-      const catId = categoryMap[category] ?? 1;
-
-      const created = await itemService.create({
+      const matchedDbCategory = backendCategories.find(
+        (cat) => cat.name.toLowerCase() === currentCategoryMeta.tab.toLowerCase(),
+      );
+      const catId = matchedDbCategory?.id ?? fallbackCategoryMap[category] ?? 1;
+      const itemPayload = {
         title: itemName.trim(),
         description,
         categoryId: catId,
-        status: "AVAILABLE",
-      });
+        status: "AVAILABLE" as const,
+        brand: brand.trim() || undefined,
+        condition: mappedCondition,
+        location: itemLocation.trim() || undefined,
+        handoverMethod,
+        handoverInstructions: handoverInstructions.trim() || undefined,
+        pricePerDay: Math.round(rentalRate),
+        securityDeposit: Math.max(0, Math.round(depositAmount)),
+        minRentalDays: Math.max(1, parseInt(minDuration, 10) || 1),
+        maxRentalDays: Math.max(1, parseInt(maxDuration, 10) || 14),
+      };
 
-      if (uploadedFiles.length > 0 && created?.id) {
+      const savedItem =
+        isEditMode && editingDbId
+          ? await itemService.update(editingDbId, itemPayload)
+          : await itemService.create(itemPayload);
+
+      const filesToUpload = photos
+        .map((p) => p.file)
+        .filter((f): f is File => Boolean(f))
+        .slice(0, 5);
+
+      if (filesToUpload.length > 0 && savedItem?.id) {
         try {
-          await itemService.uploadImages(created.id, uploadedFiles);
-        } catch {
-          // ignore upload error if mock
+          await itemService.uploadImages(savedItem.id, filesToUpload);
+        } catch (uploadErr) {
+          const uploadMsg =
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Thiết bị đã được lưu nhưng tải ảnh lên thất bại.";
+          showToast(uploadMsg);
         }
       }
 
       saveCustomListing({
         ...customCatalogEntry,
-        id: created?.id ? String(created.id) : baseItemSlug,
-        dbId: created?.id,
+        id: savedItem?.id ? String(savedItem.id) : (editIdParam || baseItemSlug),
+        dbId: savedItem?.id,
       });
 
-      setPublishedId(`#UL-LST-${created.id}`);
-      showToast("Đã đồng bộ & lưu thiết bị mới vào cơ sở dữ liệu MySQL!");
-    } catch {
-      saveCustomListing(customCatalogEntry);
-      const fallbackId = `#UL-LST-${Math.floor(100000 + Math.random() * 900000)}`;
-      setPublishedId(fallbackId);
-      showToast("Đã lưu thiết bị mới vào danh mục hệ thống!");
+      if (!isEditMode) {
+        try {
+          window.localStorage.removeItem("unilend_listing_draft");
+        } catch {
+          // ignore storage errors
+        }
+      }
+
+      setPublishedId(`#UL-LST-${savedItem.id}`);
+      showToast(
+        isEditMode
+          ? "Đã cập nhật thiết bị trong cơ sở dữ liệu MySQL!"
+          : "Đã đồng bộ & lưu thiết bị mới vào cơ sở dữ liệu MySQL!"
+      );
+      setPublishSuccess(true);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Không thể đăng thiết bị lên máy chủ. Vui lòng kiểm tra lại.";
+      setPublishError(msg);
+      showToast(msg);
     } finally {
       setIsPublishing(false);
-      setPublishSuccess(true);
     }
   };
 
@@ -348,9 +534,6 @@ function CreateListingContent() {
         </div>
       )}
 
-      {/* Synchronized Header */}
-      <AppHeader />
-
       {/* Main Container Layout */}
       <main className="flex-grow max-w-[1120px] mx-auto w-full px-4 md:px-8 pt-8 pb-20">
         {/* Breadcrumb & Page Header */}
@@ -364,17 +547,19 @@ function CreateListingContent() {
               Thiết bị của tôi
             </Link>
             <span className="text-[#c6c6cd]">/</span>
-            <span className="text-[#0b1c30] font-semibold">Đăng đồ cho thuê</span>
+            <span className="text-[#0b1c30] font-semibold">
+              {isEditMode ? "Chỉnh sửa thiết bị" : "Đăng đồ cho thuê"}
+            </span>
           </nav>
 
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mt-2">
             <div>
               <h1 className="text-2xl md:text-3xl lg:text-[36px] font-semibold text-[#0b1c30] tracking-tight">
-                Chia Sẻ Thiết Bị Bạn Có. Tạo Thu Nhập Bền Vững.
+                {isEditMode ? "Chỉnh Sửa Thiết Bị" : "Đăng Thiết Bị Cho Thuê"}
               </h1>
               <p className="text-sm md:text-base text-[#45464d] mt-1.5 max-w-2xl leading-relaxed font-normal">
                 Đăng thiết bị của bạn lên UniLend để các bạn sinh viên và nhà sáng tạo trong trường
-                thuê theo ngày. Được bảo vệ toàn diện bởi quỹ SafeGuarantee™ $2,500 và đồng bộ trực
+                thuê theo ngày. Được bảo vệ toàn diện bởi quỹ SafeGuarantee™ 25.000.000đ và đồng bộ trực
                 tiếp với cơ sở dữ liệu MySQL.
               </p>
             </div>
@@ -1095,6 +1280,15 @@ function CreateListingContent() {
               </div>
             </section>
 
+            {publishError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700"
+              >
+                {publishError}
+              </div>
+            )}
+
             {/* Form Action Bar */}
             <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[#c6c6cd]/30">
               <button
@@ -1123,11 +1317,11 @@ function CreateListingContent() {
                       <span className="material-symbols-outlined text-base animate-spin">
                         progress_activity
                       </span>
-                      <span>Đang đăng tin...</span>
+                      <span>{isEditMode ? "Đang lưu thay đổi..." : "Đang đăng tin..."}</span>
                     </>
                   ) : (
                     <>
-                      <span>Đăng thiết bị ngay</span>
+                      <span>{isEditMode ? "Lưu thay đổi thiết bị" : "Đăng thiết bị ngay"}</span>
                       <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
                     </>
                   )}
@@ -1261,17 +1455,13 @@ function CreateListingContent() {
               </div>
 
               <div className="pt-2">
-                <a
-                  href="#guarantee-terms"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    showToast("Bảo hiểm UniLend SafeGuarantee™ hỗ trợ đền bù tới 25.000.000đ cho thiết bị hư hại hoặc thất lạc.");
-                  }}
+                <Link
+                  href="/policies#safety"
                   className="inline-flex items-center gap-1 text-xs font-bold text-[#712ae2] hover:underline"
                 >
                   Xem điều khoản bảo lãnh
                   <span className="material-symbols-outlined text-[14px]">open_in_new</span>
-                </a>
+                </Link>
               </div>
             </div>
           </aside>
@@ -1374,7 +1564,9 @@ function CreateListingContent() {
               <span className="material-symbols-outlined text-3xl">check</span>
             </div>
 
-            <h3 className="text-xl font-bold text-[#0b1c30]">Đăng Thiết Bị Thành Công!</h3>
+            <h3 className="text-xl font-bold text-[#0b1c30]">
+              {isEditMode ? "Cập Nhật Thiết Bị Thành Công!" : "Đăng Thiết Bị Thành Công!"}
+            </h3>
             <p className="text-sm text-[#45464d] mt-2 leading-relaxed">
               <strong>{itemName}</strong> hiện đã hiển thị trên Chợ thiết bị UniLend Hà Nội. Sinh viên
               và thành viên đã xác thực quanh bạn có thể gửi yêu cầu thuê ngay bây giờ.
@@ -1442,20 +1634,14 @@ function CreateListingContent() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-6 text-xs font-semibold text-[#45464d]">
-            <Link href="/" className="hover:text-[#0b1c30] transition-colors">
+            <Link href="/policies#privacy" className="hover:text-[#0b1c30] transition-colors">
               Chính sách bảo mật
             </Link>
-            <Link href="/" className="hover:text-[#0b1c30] transition-colors">
+            <Link href="/policies#terms" className="hover:text-[#0b1c30] transition-colors">
               Điều khoản dịch vụ
             </Link>
-            <Link href="/" className="hover:text-[#0b1c30] transition-colors">
-              Bảo mật hệ thống
-            </Link>
-            <Link href="/" className="hover:text-[#0b1c30] transition-colors">
-              Quy tắc cộng đồng
-            </Link>
-            <Link href="/" className="hover:text-[#0b1c30] transition-colors">
-              Bảo đảm hoàn trả
+            <Link href="/policies#safety" className="hover:text-[#0b1c30] transition-colors">
+              An toàn &amp; Ký quỹ
             </Link>
           </div>
         </div>

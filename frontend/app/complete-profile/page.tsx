@@ -2,7 +2,6 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { AppHeader } from "../app-header";
 import { useAuth, type AuthUser, type UpdateProfilePayload } from "../auth-context";
 import { isReliableImageUrl, SYSTEM_USERS } from "../rental-catalog";
 import { userService } from "../../lib/api/userService";
@@ -131,8 +130,7 @@ function CompleteProfileForm({
   };
 
   return (
-    <div className="min-h-screen flex flex-col text-[#0b1c30] antialiased">
-      <AppHeader />
+    <div className="flex-1 flex flex-col text-[#0b1c30] antialiased">
       <main className="flex-1 flex items-center justify-center px-4 py-10 sm:py-14 relative">
         <div aria-hidden="true" className="absolute w-[460px] h-[460px] rounded-full bg-gradient-to-br from-rose-100/40 via-purple-100/30 to-transparent blur-3xl pointer-events-none -z-10" />
         <section className="w-full max-w-3xl bg-white/95 backdrop-blur-xl border border-[#c6c6cd]/40 rounded-3xl p-6 sm:p-10 shadow-[0_12px_40px_-15px_rgba(15,23,42,0.06)] relative z-10">

@@ -3,11 +3,14 @@ import type { ApiResponse, PageResponse } from "./types";
 
 export interface Notification {
   id: number;
-  title: string;
+  userId?: number | null;
+  type?: string;
+  title?: string;
   message: string;
-  createdAt: string;
-  read: boolean;
   link?: string | null;
+  read: boolean;
+  readAt?: string | null;
+  createdAt: string;
 }
 
 export interface NotificationListParams {
@@ -16,26 +19,31 @@ export interface NotificationListParams {
 }
 
 export const notificationService = {
-  async list(params: NotificationListParams = {}): Promise<PageResponse<Notification>> {
+  async list(
+    params: NotificationListParams = {},
+  ): Promise<PageResponse<Notification>> {
     const response = await apiClient.get<ApiResponse<PageResponse<Notification>>>(
-      "/notifications",
+      "/api/notifications",
       { params },
     );
     return response.data.data;
   },
 
-  async markRead(id: number): Promise<void> {
-    await apiClient.patch<ApiResponse<Notification>>(`/notifications/${id}/read`);
+  async markRead(id: number): Promise<Notification> {
+    const response = await apiClient.patch<ApiResponse<Notification>>(
+      `/api/notifications/${id}/read`,
+    );
+    return response.data.data;
   },
 
   async markAllRead(): Promise<void> {
-    await apiClient.patch<ApiResponse<void>>("/notifications/read-all");
+    await apiClient.patch<ApiResponse<unknown>>("/api/notifications/read-all");
   },
 
   async unreadCount(): Promise<number> {
     const response = await apiClient.get<
       ApiResponse<number | { unreadCount: number }>
-    >("/notifications/unread-count");
+    >("/api/notifications/unread-count");
     const data = response.data.data;
     return typeof data === "number" ? data : data.unreadCount;
   },

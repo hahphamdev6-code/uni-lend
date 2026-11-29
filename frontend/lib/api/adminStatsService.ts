@@ -4,7 +4,7 @@ import type { AdminStats, ApiResponse } from "./types";
 
 export const adminStatsService = {
   async get(config?: Pick<AxiosRequestConfig, "signal">): Promise<AdminStats> {
-    const response = await apiClient.get<ApiResponse<AdminStats>>("/admin/stats", config);
+    const response = await apiClient.get<ApiResponse<AdminStats>>("/api/admin/stats", config);
     return response.data.data;
   },
 };

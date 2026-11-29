@@ -26,7 +26,7 @@ class DatabaseMigrationTest {
     void createsAllTablesAndMigratesOnlyOnce() throws Exception {
         String url = url();
         Flyway flyway = flyway(url);
-        assertEquals(2, flyway.migrate().migrationsExecuted);
+        assertEquals(4, flyway.migrate().migrationsExecuted);
         flyway.validate();
         try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
             for (String table : new String[]{"users", "user_roles", "categories", "items",
@@ -95,14 +95,14 @@ class DatabaseMigrationTest {
             connection.createStatement().execute("DROP TABLE \"flyway_schema_history\"");
         }
         Flyway adoption = Flyway.configure().dataSource(url, "sa", "")
-                .locations("classpath:db/migration/h2").baselineVersion("2")
+                .locations("classpath:db/migration/h2").baselineVersion("4")
                 .baselineOnMigrate(false).cleanDisabled(true).load();
         adoption.baseline();
         assertEquals(0, adoption.migrate().migrationsExecuted);
         try (Connection connection = DriverManager.getConnection(url, "sa", "")) {
             assertEquals(1, scalar(connection, "SELECT COUNT(*) FROM users"));
             assertEquals(1, scalar(connection, "SELECT COUNT(*) FROM \"flyway_schema_history\" "
-                    + "WHERE \"type\" = 'BASELINE' AND \"version\" = '2'"));
+                    + "WHERE \"type\" = 'BASELINE' AND \"version\" = '4'"));
         }
     }
 

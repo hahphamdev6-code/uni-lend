@@ -19,7 +19,10 @@ public record ReviewResponse(
         Instant createdAt
 ) {
 
-    public record UserSummary(Long id, String fullName) {
+    public record UserSummary(Long id, String fullName, String university, String avatarUrl) {
+        public UserSummary(Long id, String fullName) {
+            this(id, fullName, null, null);
+        }
     }
 
     public static ReviewResponse from(Review review) {
@@ -35,8 +38,14 @@ public record ReviewResponse(
                 item != null ? item.getTitle() : null,
                 review.getRating(),
                 review.getComment(),
-                reviewer != null ? new UserSummary(reviewer.getId(), reviewer.getFullName()) : null,
-                reviewee != null ? new UserSummary(reviewee.getId(), reviewee.getFullName()) : null,
+                reviewer != null
+                        ? new UserSummary(reviewer.getId(), reviewer.getFullName(),
+                                reviewer.getUniversity(), reviewer.getAvatarUrl())
+                        : null,
+                reviewee != null
+                        ? new UserSummary(reviewee.getId(), reviewee.getFullName(),
+                                reviewee.getUniversity(), reviewee.getAvatarUrl())
+                        : null,
                 review.getCreatedAt()
         );
     }
