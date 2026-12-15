@@ -30,6 +30,7 @@ class ItemServiceUploadTest {
     @Mock ItemImageRepository images;
     @Mock CategoryRepository categories;
     @Mock LoanRequestRepository loans;
+    @Mock ExchangeRequestRepository exchanges;
     @Mock CurrentUserService currentUser;
     @TempDir Path uploadDir;
     ItemService service;
@@ -37,7 +38,7 @@ class ItemServiceUploadTest {
 
     @BeforeEach
     void setUp() {
-        service = new ItemService(items, images, categories, loans, currentUser, new ImageUploadValidator());
+        service = new ItemService(items, images, categories, loans, exchanges, currentUser, new ImageUploadValidator());
         ReflectionTestUtils.setField(service, "uploadDir", uploadDir.toString());
         User owner = User.builder().id(1L).fullName("Owner").build();
         item = Item.builder().id(10L).title("Book").owner(owner).build();

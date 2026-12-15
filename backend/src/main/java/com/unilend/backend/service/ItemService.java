@@ -10,9 +10,11 @@ import com.unilend.backend.dto.item.ItemResponse;
 import com.unilend.backend.entity.Category;
 import com.unilend.backend.entity.Item;
 import com.unilend.backend.entity.Item.ItemStatus;
+import com.unilend.backend.entity.Item.ListingType;
 import com.unilend.backend.entity.ItemImage;
 import com.unilend.backend.entity.User;
 import com.unilend.backend.repository.CategoryRepository;
+import com.unilend.backend.repository.ExchangeRequestRepository;
 import com.unilend.backend.repository.ItemImageRepository;
 import com.unilend.backend.repository.ItemRepository;
 import com.unilend.backend.repository.LoanRequestRepository;
@@ -47,6 +49,7 @@ public class ItemService {
     private final ItemImageRepository itemImageRepository;
     private final CategoryRepository categoryRepository;
     private final LoanRequestRepository loanRequestRepository;
+    private final ExchangeRequestRepository exchangeRequestRepository;
     private final CurrentUserService currentUserService;
     private final ImageUploadValidator imageUploadValidator;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -70,6 +73,8 @@ public class ItemService {
                 .securityDeposit(req.securityDeposit())
                 .minRentalDays(req.minRentalDays())
                 .maxRentalDays(req.maxRentalDays())
+                .listingType(req.listingType() != null ? req.listingType() : ListingType.LEND)
+                .desiredExchangeItem(trimOrNull(req.desiredExchangeItem()))
                 .owner(owner)
                 .category(resolveCategory(req.categoryId()))
                 .status(ItemStatus.AVAILABLE)
@@ -93,6 +98,8 @@ public class ItemService {
         if (req.securityDeposit() != null) item.setSecurityDeposit(req.securityDeposit());
         if (req.minRentalDays() != null) item.setMinRentalDays(req.minRentalDays());
         if (req.maxRentalDays() != null) item.setMaxRentalDays(req.maxRentalDays());
+        if (req.listingType() != null) item.setListingType(req.listingType());
+        if (req.desiredExchangeItem() != null) item.setDesiredExchangeItem(trimOrNull(req.desiredExchangeItem()));
         item.setCategory(resolveCategory(req.categoryId()));
 
         if (req.status() != null && req.status() != item.getStatus()) {
@@ -116,6 +123,10 @@ public class ItemService {
         if (loanRequestRepository.findByItemId(id, PageRequest.of(0, 1)).hasContent()) {
             throw new BusinessException(ErrorCode.CONFLICT,
                     "Món đồ đã có yêu cầu mượn, không thể xoá. Hãy chuyển sang UNAVAILABLE");
+        }
+        if (exchangeRequestRepository.existsByTargetItemIdOrOfferedItemId(id, id)) {
+            throw new BusinessException(ErrorCode.CONFLICT,
+                    "Món đồ đã có đề nghị trao đổi, không thể xoá. Hãy chuyển sang UNAVAILABLE");
         }
         List<String> imageUrls = item.getImages().stream().map(ItemImage::getImageUrl).toList();
         itemRepository.delete(item);
@@ -193,9 +204,15 @@ public class ItemService {
     @Transactional(readOnly = true)
     public PageResponse<ItemResponse> search(String keyword, Long categoryId, ItemStatus status,
                                              int page, int size) {
+        return search(keyword, categoryId, status, null, page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ItemResponse> search(String keyword, Long categoryId, ItemStatus status,
+                                             ListingType listingType, int page, int size) {
         String kw = (keyword == null || keyword.isBlank()) ? null : keyword.trim();
         return PageResponse.from(
-                itemRepository.search(kw, categoryId, status, pageable(page, size)),
+                itemRepository.search(kw, categoryId, status, listingType, pageable(page, size)),
                 ItemResponse::from);
     }
 

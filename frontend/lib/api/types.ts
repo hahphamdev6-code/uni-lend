@@ -40,6 +40,7 @@ export interface Category {
 }
 
 export type ItemStatus = "AVAILABLE" | "LENT_OUT" | "UNAVAILABLE";
+export type ListingType = "LEND" | "EXCHANGE" | "BOTH";
 
 export interface ItemImage {
   id: number;
@@ -60,6 +61,8 @@ export interface Item {
   securityDeposit?: number | null;
   minRentalDays?: number | null;
   maxRentalDays?: number | null;
+  listingType?: ListingType | null;
+  desiredExchangeItem?: string | null;
   imageUrls?: string[];
   images?: ItemImage[];
   status: ItemStatus;
@@ -95,6 +98,8 @@ export interface ItemInput {
   securityDeposit?: number;
   minRentalDays?: number;
   maxRentalDays?: number;
+  listingType?: ListingType;
+  desiredExchangeItem?: string;
 }
 
 export type LoanStatus =
@@ -199,6 +204,54 @@ export interface CreateLoanInput {
   itemId: number;
   borrowFrom: string;
   dueDate: string;
+  note?: string;
+}
+
+export type ExchangeStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "CANCELLED"
+  | "COMPLETED";
+
+export interface ExchangeItemSummary {
+  id: number;
+  title: string;
+  imageUrl?: string | null;
+  categoryName?: string | null;
+  location?: string | null;
+  condition?: string | null;
+}
+
+export interface ExchangeUserSummary {
+  id: number;
+  fullName: string;
+  email?: string | null;
+  university?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface ExchangeRequest {
+  id: number;
+  targetItem: ExchangeItemSummary;
+  offeredItem: ExchangeItemSummary | null;
+  offeredItemTitle: string | null;
+  offeredItemDescription: string | null;
+  requester: ExchangeUserSummary;
+  owner: ExchangeUserSummary;
+  note: string | null;
+  status: ExchangeStatus;
+  requestedAt: string;
+  respondedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateExchangeInput {
+  targetItemId: number;
+  offeredItemId?: number;
+  offeredItemTitle?: string;
+  offeredItemDescription?: string;
   note?: string;
 }
 

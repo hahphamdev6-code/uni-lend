@@ -7,7 +7,7 @@ import { useAuth } from "../auth-context";
 import { getAuthToken } from "../../lib/api/apiClient";
 import { categoryService } from "../../lib/api/categoryService";
 import { itemService } from "../../lib/api/itemService";
-import type { Category } from "../../lib/api/types";
+import type { Category, ListingType } from "../../lib/api/types";
 import {
   compressImageFileToDataUrl,
   findRentalItemById,
@@ -92,6 +92,8 @@ function CreateListingContent() {
   const [photos, setPhotos] = useState<PhotoItem[]>(INITIAL_PHOTOS);
 
   // Pricing & Logistics States
+  const [listingType, setListingType] = useState<ListingType>("BOTH");
+  const [desiredExchangeItem, setDesiredExchangeItem] = useState("");
   const [rentalRate, setRentalRate] = useState<number>(150000);
   const [ratePeriod, setRatePeriod] = useState<PeriodType>("Daily");
   const [minDuration, setMinDuration] = useState("2");
@@ -378,8 +380,8 @@ function CreateListingContent() {
       setPublishError("Vui lòng nhập mô tả thiết bị tối thiểu 20 ký tự.");
       return;
     }
-    if (rentalRate <= 0) {
-      setPublishError("Vui lòng nhập mức giá cho thuê hợp lệ.");
+    if (listingType !== "EXCHANGE" && rentalRate < 0) {
+      setPublishError("Phí hỗ trợ theo ngày không được âm.");
       return;
     }
 
@@ -456,10 +458,13 @@ function CreateListingContent() {
         location: itemLocation.trim() || undefined,
         handoverMethod,
         handoverInstructions: handoverInstructions.trim() || undefined,
-        pricePerDay: Math.round(rentalRate),
-        securityDeposit: Math.max(0, Math.round(depositAmount)),
+        pricePerDay: listingType === "EXCHANGE" ? 0 : Math.max(0, Math.round(rentalRate)),
+        securityDeposit: listingType === "EXCHANGE" ? 0 : Math.max(0, Math.round(depositAmount)),
         minRentalDays: Math.max(1, parseInt(minDuration, 10) || 1),
         maxRentalDays: Math.max(1, parseInt(maxDuration, 10) || 14),
+        listingType,
+        desiredExchangeItem:
+          listingType === "LEND" ? undefined : (desiredExchangeItem.trim() || undefined),
       };
 
       const savedItem =
@@ -964,6 +969,88 @@ function CreateListingContent() {
               </div>
 
               <div className="space-y-5">
+                {/* Hình thức chia sẻ: Cho mượn / Trao đổi / Cả hai */}
+                <div>
+                  <label className="block text-xs font-bold text-[#0b1c30] mb-2 uppercase tracking-wide">
+                    Hình thức chia sẻ <span className="text-[#ba1a1a]">*</span>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          value: "LEND" as const,
+                          label: "Cho mượn",
+                          desc: "Cho sinh viên mượn ngắn hạn",
+                          icon: "volunteer_activism",
+                        },
+                        {
+                          value: "EXCHANGE" as const,
+                          label: "Trao đổi (Barter)",
+                          desc: "Đổi trực tiếp lấy đồ khác",
+                          icon: "swap_horiz",
+                        },
+                        {
+                          value: "BOTH" as const,
+                          label: "Mượn & Trao đổi",
+                          desc: "Linh hoạt cả hai hình thức",
+                          icon: "sync_alt",
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = listingType === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setListingType(opt.value);
+                            if (opt.value === "EXCHANGE") {
+                              setRentalRate(0);
+                              setDepositAmount(0);
+                            }
+                          }}
+                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                            active
+                              ? "border-[#0b1c30] bg-[#eff4ff] shadow-xs"
+                              : "border-[#c6c6cd]/50 bg-white hover:border-[#0b1c30]/50"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[18px] text-[#0b1c30]">
+                              {opt.icon}
+                            </span>
+                            <span className="text-xs font-bold text-[#0b1c30]">{opt.label}</span>
+                          </div>
+                          <p className="mt-1 text-[11px] text-[#45464d]">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {listingType !== "LEND" && (
+                  <div className="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200/70 space-y-2">
+                    <label
+                      htmlFor="desired-exchange-item"
+                      className="block text-xs font-bold text-indigo-950 uppercase tracking-wide"
+                    >
+                      Món đồ mong muốn trao đổi (tùy chọn)
+                    </label>
+                    <input
+                      id="desired-exchange-item"
+                      type="text"
+                      maxLength={255}
+                      value={desiredExchangeItem}
+                      onChange={(e) => setDesiredExchangeItem(e.target.value)}
+                      placeholder="VD: Giáo trình Giải tích 2, máy tính Casio FX-580VNX, hoặc phụ kiện học tập tương đương..."
+                      className="w-full h-10 px-3.5 bg-white border border-indigo-200 rounded-lg text-sm text-[#0b1c30] placeholder:text-[#76777d] focus:border-indigo-600 focus:ring-2 focus:ring-indigo-600/10 outline-none"
+                    />
+                    <p className="text-[11px] text-indigo-800">
+                      Sinh viên khác có thể đề nghị đổi một món đồ đã đăng trên UniLend hoặc nhập mô tả món đồ họ có.
+                    </p>
+                  </div>
+                )}
+
                 {/* Price Rate & Frequency Pill Toggle */}
                 <div>
                   <label
@@ -980,11 +1067,12 @@ function CreateListingContent() {
                       <input
                         id="rental-rate"
                         type="number"
-                        min="10000"
+                        min="0"
                         step="5000"
                         value={rentalRate}
+                        disabled={listingType === "EXCHANGE"}
                         onChange={(e) => setRentalRate(Number(e.target.value) || 0)}
-                        className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#c6c6cd]/60 rounded-lg text-sm font-bold text-[#0b1c30] placeholder:text-[#76777d] focus:border-[#0b1c30] focus:ring-2 focus:ring-[#0b1c30]/10 transition-colors outline-none"
+                        className="w-full h-11 pl-8 pr-3.5 bg-white border border-[#c6c6cd]/60 rounded-lg text-sm font-bold text-[#0b1c30] placeholder:text-[#76777d] focus:border-[#0b1c30] focus:ring-2 focus:ring-[#0b1c30]/10 transition-colors outline-none disabled:bg-slate-100 disabled:text-slate-400"
                       />
                     </div>
                     {/* Period Toggle */}
@@ -1106,6 +1194,7 @@ function CreateListingContent() {
                     </div>
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {[
+                        "ĐH Công Nghiệp Hà Nội (HaUI), Bắc Từ Liêm, Hà Nội",
                         "Bách Khoa, Hai Bà Trưng, Hà Nội (Smart Locker #A04)",
                         "ĐHQG Xuân Thủy, Cầu Giấy, Hà Nội (Smart Locker #B12)",
                         "ĐH Kinh Tế Quốc Dân, Hai Bà Trưng, Hà Nội (Smart Locker #E05)",

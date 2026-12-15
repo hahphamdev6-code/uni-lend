@@ -166,7 +166,17 @@ VALUES
   (1, NOW(6), 1, 'LOAN_CREATED',  'Alex Morgan đã gửi yêu cầu mượn món đồ "Bộ Máy Ảnh Mirrorless Sony Alpha A7 IV & Lens 24-70mm GM"', '/loans/1', 0, NULL),
   (2, NOW(6), 2, 'LOAN_APPROVED', 'Yêu cầu mượn món đồ "Apple MacBook Pro 16\" M3 Max" của bạn đã được duyệt', '/loans/2', 1, NOW(6)),
   (3, NOW(6), 2, 'LOAN_CREATED',  'Minh Quân đã gửi yêu cầu mượn món đồ "Vali Nhôm Cao Cấp Rimowa Original Cabin Silver"', '/loans/3', 1, NOW(6)),
-  (4, NOW(6), 1, 'LOAN_RETURNED', 'Chủ đồ đã xác nhận bạn đã hoàn trả món đồ "Flycam DJI Air 3 Fly More Combo"', '/loans/4', 1, NOW(6))
+  (4, NOW(6), 1, 'LOAN_RETURNED', 'Chủ đồ đã xác nhận bạn đã hoàn trả món đồ "Flycam DJI Air 3 Fly More Combo"', '/loans/4', 1, NOW(6)),
+  (5, NOW(6), 7, 'EXCHANGE_CREATED', 'Alex Morgan đã gửi đề nghị trao đổi "Bàn phím cơ Keychron K2 Pro" lấy món đồ "Bảng Vẽ Màn Hình Wacom One 13 Touch & Bút Cảm Ứng 4K"', '/exchanges', 0, NULL)
 ON DUPLICATE KEY UPDATE `message` = VALUES(`message`);
+
+-- 9. Cập nhật một số món đồ hỗ trợ trao đổi & dữ liệu đề nghị trao đổi mẫu (V5)
+UPDATE `items` SET `listing_type` = 'BOTH', `desired_exchange_item` = 'Tai nghe chống ồn hoặc phụ kiện máy ảnh tương đương' WHERE `id` IN (1, 11);
+UPDATE `items` SET `listing_type` = 'BOTH', `desired_exchange_item` = 'Trạm sạc di động, bàn phím cơ hoặc đồ học tập' WHERE `id` IN (14, 15, 16);
+
+INSERT INTO `exchange_requests` (`id`, `created_at`, `requester_id`, `owner_id`, `target_item_id`, `offered_item_id`, `offered_item_title`, `offered_item_description`, `note`, `status`, `requested_at`, `responded_at`, `completed_at`)
+VALUES
+  (1, NOW(6), 2, 7, 16, NULL, 'Bàn phím cơ Keychron K2 Pro', 'Bàn phím còn mới 95%, đầy đủ hộp và cáp USB-C', 'Mình học ở UET, có thể hẹn gặp tại thư viện trường để kiểm tra và trao đổi trực tiếp.', 'PENDING', NOW(6), NULL, NULL)
+ON DUPLICATE KEY UPDATE `status` = VALUES(`status`);
 
 SET FOREIGN_KEY_CHECKS = 1;

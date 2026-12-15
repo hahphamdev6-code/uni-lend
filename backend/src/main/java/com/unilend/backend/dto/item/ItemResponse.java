@@ -3,6 +3,7 @@ package com.unilend.backend.dto.item;
 import com.unilend.backend.dto.category.CategoryResponse;
 import com.unilend.backend.entity.Item;
 import com.unilend.backend.entity.Item.ItemStatus;
+import com.unilend.backend.entity.Item.ListingType;
 import com.unilend.backend.entity.ItemImage;
 
 import java.time.Instant;
@@ -22,6 +23,8 @@ public record ItemResponse(
         Integer securityDeposit,
         Integer minRentalDays,
         Integer maxRentalDays,
+        ListingType listingType,
+        String desiredExchangeItem,
         ItemStatus status,
         OwnerSummary owner,
         CategoryResponse category,
@@ -58,6 +61,8 @@ public record ItemResponse(
                 i.getSecurityDeposit(),
                 i.getMinRentalDays(),
                 i.getMaxRentalDays(),
+                i.getListingType() != null ? i.getListingType() : ListingType.LEND,
+                i.getDesiredExchangeItem(),
                 i.getStatus(),
                 new OwnerSummary(
                         i.getOwner().getId(),

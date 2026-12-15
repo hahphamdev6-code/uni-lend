@@ -44,8 +44,9 @@ export default function RentClient({
   const { isAuthenticated, favorites, toggleFavorite } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<CategoryTab>("All Items");
+  const [listingTypeFilter, setListingTypeFilter] = useState<"ALL" | "LEND" | "EXCHANGE">("ALL");
   const [locationFilter, setLocationFilter] = useState("Tất cả khu vực Hà Nội");
-  const [minPrice, setMinPrice] = useState(20000);
+  const [minPrice, setMinPrice] = useState(0);
   const [maxPrice, setMaxPrice] = useState(250000);
   const [sliderValue, setSliderValue] = useState(250000);
   const [selectedConditions, setSelectedConditions] = useState<ItemCondition[]>([
@@ -163,6 +164,12 @@ export default function RentClient({
       }
       const matchesCategory =
         selectedCategory === "All Items" || item.category === selectedCategory;
+      const itemListingType = item.listingType ?? "LEND";
+      const matchesListingType =
+        listingTypeFilter === "ALL" ||
+        (listingTypeFilter === "EXCHANGE"
+          ? itemListingType === "EXCHANGE" || itemListingType === "BOTH"
+          : itemListingType === "LEND" || itemListingType === "BOTH");
       const matchesLocation =
         locationFilter === "Tất cả khu vực Hà Nội" ||
         item.location.toLowerCase().includes(locationFilter.toLowerCase());
@@ -197,6 +204,7 @@ export default function RentClient({
 
       return (
         matchesCategory &&
+        matchesListingType &&
         matchesLocation &&
         matchesQuery &&
         matchesPrice &&
@@ -221,6 +229,7 @@ export default function RentClient({
     itemsSource,
     searchQuery,
     selectedCategory,
+    listingTypeFilter,
     locationFilter,
     minPrice,
     maxPrice,
@@ -481,6 +490,38 @@ export default function RentClient({
               </button>
             </div>
 
+            {/* Filter 0: Hình thức chia sẻ */}
+            <div className="mb-6">
+              <label className="block text-label-lg text-primary mb-2">
+                Hình thức chia sẻ
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 bg-surface-container-low p-1 rounded-xl border border-outline-variant/30">
+                {(
+                  [
+                    { key: "ALL" as const, label: "Tất cả" },
+                    { key: "LEND" as const, label: "Cho mượn" },
+                    { key: "EXCHANGE" as const, label: "Trao đổi" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => {
+                      setListingTypeFilter(opt.key);
+                      setActivePage(1);
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      listingTypeFilter === opt.key
+                        ? "bg-white text-primary shadow-xs"
+                        : "text-on-surface-variant hover:text-primary"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Filter 1: Location (Khu vực Hà Nội) */}
             <div className="mb-6">
               <label className="block text-label-lg text-primary mb-2" htmlFor="location-select">
@@ -497,6 +538,7 @@ export default function RentClient({
                   className="w-full h-11 bg-surface-container-lowest border border-outline-variant/40 rounded-lg px-3 text-body-md text-on-surface focus:border-primary focus:ring-0 focus:outline-none"
                 >
                   <option value="Tất cả khu vực Hà Nội">Tất cả khu vực Hà Nội</option>
+                  <option value="Bắc Từ Liêm">Bắc Từ Liêm (ĐH Công Nghiệp Hà Nội - HaUI)</option>
                   <option value="Hai Bà Trưng">Hai Bà Trưng (Bách - Kinh - Xây)</option>
                   <option value="Cầu Giấy">Cầu Giấy (ĐHQG &amp; Công Nghệ)</option>
                   <option value="Đống Đa">Đống Đa (Ngoại Thương - Chùa Láng)</option>
@@ -825,6 +867,12 @@ export default function RentClient({
                             src={item.image}
                           />
                         </Link>
+                        {(item.listingType === "EXCHANGE" || item.listingType === "BOTH") && (
+                          <span className="absolute bottom-3 left-3 px-2.5 py-0.5 rounded-full bg-indigo-600/95 text-white text-[11px] font-semibold flex items-center gap-1 shadow-xs pointer-events-none">
+                            <span className="material-symbols-outlined text-[13px]">swap_horiz</span>
+                            {item.listingType === "EXCHANGE" ? "Trao đổi" : "Mượn / Trao đổi"}
+                          </span>
+                        )}
                         <span
                           className={`absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-sm text-label-md border border-outline-variant/30 pointer-events-none ${
                             item.condition === "Like New"

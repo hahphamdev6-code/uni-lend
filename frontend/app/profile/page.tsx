@@ -48,6 +48,7 @@ type ManagementTab = "rentals" | "listings" | "history" | "favorites" | "reviews
 type EditModalTab = "info" | "password";
 
 const UNIVERSITY_SUGGESTIONS = [
+  "ĐH Công Nghiệp Hà Nội (HaUI)",
   "ĐH Bách Khoa Hà Nội (HUST)",
   "ĐH Công Nghệ - ĐHQG Hà Nội (UET)",
   "ĐH Kinh Tế Quốc Dân (NEU)",

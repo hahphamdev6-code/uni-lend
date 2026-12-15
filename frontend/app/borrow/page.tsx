@@ -1,1 +1,2 @@
-export { default, dynamic } from "../rent/page";
+export { default } from "../rent/page";
+export const dynamic = "force-dynamic";

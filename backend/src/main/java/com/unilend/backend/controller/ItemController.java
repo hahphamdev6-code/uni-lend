@@ -8,6 +8,7 @@ import com.unilend.backend.dto.item.ItemResponse;
 import com.unilend.backend.dto.loan.BookedPeriodResponse;
 import com.unilend.backend.dto.loan.LoanRequestResponse;
 import com.unilend.backend.entity.Item.ItemStatus;
+import com.unilend.backend.entity.Item.ListingType;
 import com.unilend.backend.service.ItemService;
 import com.unilend.backend.service.LoanRequestService;
 import jakarta.validation.Valid;
@@ -38,9 +39,10 @@ public class ItemController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) ItemStatus status,
+            @RequestParam(required = false) ListingType listingType,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return ApiResponse.ok(itemService.search(keyword, categoryId, status, page, size));
+        return ApiResponse.ok(itemService.search(keyword, categoryId, status, listingType, page, size));
     }
 
     // Đồ của tôi (khai báo literal "/me" nên không bị nhầm với /{id})

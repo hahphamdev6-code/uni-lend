@@ -9,6 +9,7 @@ import com.unilend.backend.dto.loan.LoanRequestCreateRequest;
 import com.unilend.backend.dto.loan.LoanRequestResponse;
 import com.unilend.backend.entity.Item;
 import com.unilend.backend.entity.Item.ItemStatus;
+import com.unilend.backend.entity.Item.ListingType;
 import com.unilend.backend.entity.LoanRequest;
 import com.unilend.backend.entity.LoanRequest.LoanStatus;
 import com.unilend.backend.entity.Notification.NotificationType;
@@ -59,6 +60,9 @@ public class LoanRequestService {
 
         if (item.getOwner().getId().equals(borrower.getId())) {
             throw new BusinessException(ErrorCode.BAD_REQUEST, "Bạn không thể mượn đồ của chính mình");
+        }
+        if (item.getListingType() == ListingType.EXCHANGE) {
+            throw new BusinessException(ErrorCode.BAD_REQUEST, "Món đồ này chỉ hỗ trợ trao đổi, không hỗ trợ cho mượn");
         }
         if (item.getStatus() == ItemStatus.UNAVAILABLE) {
             throw new BusinessException(ErrorCode.CONFLICT, "Món đồ hiện không sẵn sàng để mượn");

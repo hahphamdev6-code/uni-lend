@@ -74,6 +74,36 @@ function getNotificationMeta(type?: string): {
         icon: "report_problem",
         iconClass: "text-rose-600",
       };
+    case "EXCHANGE_CREATED":
+      return {
+        title: "Đề nghị trao đổi mới",
+        icon: "swap_horiz",
+        iconClass: "text-indigo-600",
+      };
+    case "EXCHANGE_APPROVED":
+      return {
+        title: "Trao đổi được chấp nhận",
+        icon: "handshake",
+        iconClass: "text-emerald-600",
+      };
+    case "EXCHANGE_REJECTED":
+      return {
+        title: "Trao đổi bị từ chối",
+        icon: "cancel",
+        iconClass: "text-rose-600",
+      };
+    case "EXCHANGE_CANCELLED":
+      return {
+        title: "Đề nghị trao đổi đã hủy",
+        icon: "event_busy",
+        iconClass: "text-slate-500",
+      };
+    case "EXCHANGE_COMPLETED":
+      return {
+        title: "Hoàn tất trao đổi",
+        icon: "task_alt",
+        iconClass: "text-emerald-600",
+      };
     default:
       return {
         title: "Thông báo hệ thống",
@@ -99,6 +129,9 @@ function resolveNotificationTarget(n: AppNotification): string {
   const link = n.link?.trim() || "";
   if (n.type === "LOAN_CREATED") {
     return "/owner-management?tab=orders";
+  }
+  if (n.type?.startsWith("EXCHANGE_") || link.startsWith("/exchanges")) {
+    return "/exchanges";
   }
   if (link.startsWith("/items/")) return link;
   if (link.startsWith("/users/")) return link;
@@ -451,6 +484,25 @@ export function UserHeaderActions({
                 </div>
                 <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-secondary/10 text-secondary">
                   {user.activeRentalsCount} đang thuê
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  router.push("/exchanges");
+                }}
+                className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-on-surface hover:bg-surface-container-low transition-colors duration-150"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-lg text-indigo-600">
+                    swap_horiz
+                  </span>
+                  <span>Quản lý trao đổi</span>
+                </div>
+                <span className="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-indigo-50 text-indigo-700">
+                  Barter
                 </span>
               </button>
 

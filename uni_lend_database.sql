@@ -3,10 +3,10 @@
 -- =============================================================================
 -- Tệp này bao gồm đầy đủ:
 --   1. Tạo Database `uni_lend` chuẩn UTF-8
---   2. Cấu trúc toàn bộ bảng chuẩn JPA & Flyway (V1 & V2) của Backend:
+--   2. Cấu trúc toàn bộ bảng chuẩn JPA & Flyway (V1–V5) của Backend:
 --      - `users`, `user_roles`, `account_tokens`
 --      - `categories`, `items`, `item_images`
---      - `loan_requests`, `notifications`, `reviews`
+--      - `loan_requests`, `exchange_requests`, `notifications`, `reviews`
 --      - `loan_issues`, `loan_issue_histories`
 --      - `flyway_schema_history` (Đồng bộ phiên bản Flyway với Spring Boot)
 --   3. Dữ liệu mẫu đồng bộ 100% với Frontend Web:
@@ -28,6 +28,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- 1. Xóa các bảng cũ nếu tồn tại
 DROP TABLE IF EXISTS `loan_issue_histories`;
 DROP TABLE IF EXISTS `loan_issues`;
+DROP TABLE IF EXISTS `exchange_requests`;
 DROP TABLE IF EXISTS `reviews`;
 DROP TABLE IF EXISTS `notifications`;
 DROP TABLE IF EXISTS `loan_requests`;
@@ -52,6 +53,8 @@ CREATE TABLE `users` (
   `full_name` VARCHAR(100) NOT NULL,
   `phone` VARCHAR(20) DEFAULT NULL,
   `university` VARCHAR(150) DEFAULT NULL,
+  `department` VARCHAR(120) DEFAULT NULL,
+  `bio` VARCHAR(350) DEFAULT NULL,
   `avatar_url` VARCHAR(500) DEFAULT NULL,
   `enabled` BIT(1) NOT NULL DEFAULT b'1',
   `email_verified` BIT(1) NOT NULL DEFAULT b'1',
@@ -93,7 +96,7 @@ CREATE TABLE `categories` (
   UNIQUE KEY `uk_categories_name` (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. Bảng `items` (Thiết bị cho mượn/thuê)
+-- 5. Bảng `items` (Thiết bị cho mượn và trao đổi)
 CREATE TABLE `items` (
   `id` BIGINT NOT NULL AUTO_INCREMENT,
   `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -102,10 +105,22 @@ CREATE TABLE `items` (
   `owner_id` BIGINT NOT NULL,
   `category_id` BIGINT DEFAULT NULL,
   `status` ENUM('AVAILABLE', 'LENT_OUT', 'UNAVAILABLE') NOT NULL DEFAULT 'AVAILABLE',
+  `brand` VARCHAR(100) DEFAULT NULL,
+  `item_condition` VARCHAR(30) DEFAULT NULL,
+  `location` VARCHAR(255) DEFAULT NULL,
+  `handover_method` VARCHAR(30) DEFAULT NULL,
+  `handover_instructions` VARCHAR(1000) DEFAULT NULL,
+  `price_per_day` INT DEFAULT NULL,
+  `security_deposit` INT DEFAULT NULL,
+  `min_rental_days` INT DEFAULT NULL,
+  `max_rental_days` INT DEFAULT NULL,
+  `listing_type` VARCHAR(20) NOT NULL DEFAULT 'LEND',
+  `desired_exchange_item` VARCHAR(255) DEFAULT NULL,
   PRIMARY KEY (`id`),
   INDEX `idx_items_owner` (`owner_id`),
   INDEX `idx_items_category` (`category_id`),
   INDEX `idx_items_status` (`status`),
+  INDEX `idx_items_listing_type` (`listing_type`),
   CONSTRAINT `fk_items_owner` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`),
   CONSTRAINT `fk_items_category` FOREIGN KEY (`category_id`) REFERENCES `categories` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -213,7 +228,34 @@ CREATE TABLE `loan_issue_histories` (
   CONSTRAINT `fk_loan_issue_histories_actor` FOREIGN KEY (`actor_id`) REFERENCES `users` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 12. Bảng `flyway_schema_history` (Đồng bộ Flyway cho Spring Boot)
+-- 12. Bảng `exchange_requests` (Đề nghị trao đổi đồ vật - Migration V5)
+CREATE TABLE `exchange_requests` (
+  `id` BIGINT NOT NULL AUTO_INCREMENT,
+  `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `requester_id` BIGINT NOT NULL,
+  `owner_id` BIGINT NOT NULL,
+  `target_item_id` BIGINT NOT NULL,
+  `offered_item_id` BIGINT DEFAULT NULL,
+  `offered_item_title` VARCHAR(150) DEFAULT NULL,
+  `offered_item_description` VARCHAR(1000) DEFAULT NULL,
+  `note` VARCHAR(500) DEFAULT NULL,
+  `status` VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+  `requested_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `responded_at` DATETIME(6) DEFAULT NULL,
+  `completed_at` DATETIME(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  INDEX `idx_exchange_requester` (`requester_id`),
+  INDEX `idx_exchange_owner` (`owner_id`),
+  INDEX `idx_exchange_target_item` (`target_item_id`),
+  INDEX `idx_exchange_offered_item` (`offered_item_id`),
+  INDEX `idx_exchange_status` (`status`),
+  CONSTRAINT `fk_exchange_requester` FOREIGN KEY (`requester_id`) REFERENCES `users` (`id`),
+  CONSTRAINT `fk_exchange_owner` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`),
+  CONSTRAINT `fk_exchange_target_item` FOREIGN KEY (`target_item_id`) REFERENCES `items` (`id`),
+  CONSTRAINT `fk_exchange_offered_item` FOREIGN KEY (`offered_item_id`) REFERENCES `items` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Bảng `flyway_schema_history` (Đồng bộ Flyway cho Spring Boot)
 CREATE TABLE `flyway_schema_history` (
   `installed_rank` INT NOT NULL,
   `version` VARCHAR(50) DEFAULT NULL,
@@ -232,7 +274,10 @@ CREATE TABLE `flyway_schema_history` (
 INSERT INTO `flyway_schema_history` (`installed_rank`, `version`, `description`, `type`, `script`, `checksum`, `installed_by`, `installed_on`, `execution_time`, `success`)
 VALUES
   (1, '1', 'initial schema', 'SQL', 'V1__initial_schema.sql', 2141504698, 'root', CURRENT_TIMESTAMP, 15, 1),
-  (2, '2', 'loan issues', 'SQL', 'V2__loan_issues.sql', -848835077, 'root', CURRENT_TIMESTAMP, 10, 1)
+  (2, '2', 'loan issues', 'SQL', 'V2__loan_issues.sql', -848835077, 'root', CURRENT_TIMESTAMP, 10, 1),
+  (3, '3', 'user profile details', 'SQL', 'V3__user_profile_details.sql', 0, 'root', CURRENT_TIMESTAMP, 5, 1),
+  (4, '4', 'item rental details', 'SQL', 'V4__item_rental_details.sql', 0, 'root', CURRENT_TIMESTAMP, 8, 1),
+  (5, '5', 'exchange requests', 'SQL', 'V5__exchange_requests.sql', 0, 'root', CURRENT_TIMESTAMP, 10, 1)
 ON DUPLICATE KEY UPDATE `success` = 1;
 
 -- =============================================================================
@@ -397,8 +442,18 @@ VALUES
   (1, NOW(6), 1, 'LOAN_CREATED',  'Alex Morgan đã gửi yêu cầu mượn món đồ "Bộ Máy Ảnh Mirrorless Sony Alpha A7 IV & Lens 24-70mm GM"', '/loans/1', 0, NULL),
   (2, NOW(6), 2, 'LOAN_APPROVED', 'Yêu cầu mượn món đồ "Apple MacBook Pro 16\" M3 Max" của bạn đã được duyệt', '/loans/2', 1, NOW(6)),
   (3, NOW(6), 2, 'LOAN_CREATED',  'Minh Quân đã gửi yêu cầu mượn món đồ "Vali Nhôm Cao Cấp Rimowa Original Cabin Silver"', '/loans/3', 1, NOW(6)),
-  (4, NOW(6), 1, 'LOAN_RETURNED', 'Chủ đồ đã xác nhận bạn đã hoàn trả món đồ "Flycam DJI Air 3 Fly More Combo"', '/loans/4', 1, NOW(6))
+  (4, NOW(6), 1, 'LOAN_RETURNED', 'Chủ đồ đã xác nhận bạn đã hoàn trả món đồ "Flycam DJI Air 3 Fly More Combo"', '/loans/4', 1, NOW(6)),
+  (5, NOW(6), 7, 'EXCHANGE_CREATED', 'Alex Morgan đã gửi đề nghị trao đổi "Trạm Sạc Dự Phòng EcoFlow" lấy món đồ "Bảng Vẽ Màn Hình Wacom One 13 Touch & Bút Cảm Ứng 4K"', '/exchanges', 0, NULL)
 ON DUPLICATE KEY UPDATE `message` = VALUES(`message`);
+
+-- 9. Cập nhật một số món đồ hỗ trợ trao đổi & dữ liệu đề nghị trao đổi mẫu (V5)
+UPDATE `items` SET `listing_type` = 'BOTH', `desired_exchange_item` = 'Tai nghe chống ồn hoặc phụ kiện máy ảnh tương đương' WHERE `id` IN (1, 11);
+UPDATE `items` SET `listing_type` = 'BOTH', `desired_exchange_item` = 'Trạm sạc di động, bàn phím cơ hoặc đồ học tập' WHERE `id` IN (14, 15, 16);
+
+INSERT INTO `exchange_requests` (`id`, `created_at`, `requester_id`, `owner_id`, `target_item_id`, `offered_item_id`, `offered_item_title`, `offered_item_description`, `note`, `status`, `requested_at`, `responded_at`, `completed_at`)
+VALUES
+  (1, NOW(6), 2, 7, 16, NULL, 'Bàn phím cơ Keychron K2 Pro', 'Bàn phím còn mới 95%, đầy đủ hộp và cáp USB-C', 'Mình học ở UET, có thể hẹn gặp tại thư viện trường để kiểm tra và trao đổi trực tiếp.', 'PENDING', NOW(6), NULL, NULL)
+ON DUPLICATE KEY UPDATE `status` = VALUES(`status`);
 
 SET FOREIGN_KEY_CHECKS = 1;
 

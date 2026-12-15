@@ -7,6 +7,7 @@ import { isReliableImageUrl, SYSTEM_USERS } from "../rental-catalog";
 import { userService } from "../../lib/api/userService";
 
 const UNIVERSITY_SUGGESTIONS = [
+  "ĐH Công Nghiệp Hà Nội (HaUI)",
   "ĐH Bách Khoa Hà Nội (HUST)",
   "ĐH Công Nghệ - ĐHQG Hà Nội (UET)",
   "ĐH Kinh Tế Quốc Dân (NEU)",

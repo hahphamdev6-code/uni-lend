@@ -61,6 +61,11 @@ public class Notification extends BaseEntity {
         LOAN_ISSUE_UPDATED,
         LOAN_ISSUE_RESOLVED,
         LOAN_ISSUE_CLOSED,
+        EXCHANGE_CREATED,
+        EXCHANGE_APPROVED,
+        EXCHANGE_REJECTED,
+        EXCHANGE_CANCELLED,
+        EXCHANGE_COMPLETED,
         SYSTEM
     }
 

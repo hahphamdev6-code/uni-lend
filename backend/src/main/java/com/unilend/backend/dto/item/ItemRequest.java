@@ -1,9 +1,9 @@
 package com.unilend.backend.dto.item;
 
 import com.unilend.backend.entity.Item.ItemStatus;
+import com.unilend.backend.entity.Item.ListingType;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
@@ -34,19 +34,24 @@ public record ItemRequest(
         @Size(max = 1000, message = "Hướng dẫn bàn giao tối đa 1000 ký tự")
         String handoverInstructions,
 
-        @Positive(message = "Giá thuê mỗi ngày phải lớn hơn 0")
+        @PositiveOrZero(message = "Phí hỗ trợ mỗi ngày không được âm")
         Integer pricePerDay,
 
         @PositiveOrZero(message = "Tiền cọc không được âm")
         Integer securityDeposit,
 
-        @Min(value = 1, message = "Số ngày thuê tối thiểu phải từ 1")
+        @Min(value = 1, message = "Số ngày mượn tối thiểu phải từ 1")
         Integer minRentalDays,
 
-        @Min(value = 1, message = "Số ngày thuê tối đa phải từ 1")
-        Integer maxRentalDays
+        @Min(value = 1, message = "Số ngày mượn tối đa phải từ 1")
+        Integer maxRentalDays,
+
+        ListingType listingType,
+
+        @Size(max = 255, message = "Mô tả món đồ mong muốn trao đổi tối đa 255 ký tự")
+        String desiredExchangeItem
 ) {
     public ItemRequest(String title, String description, Long categoryId, ItemStatus status) {
-        this(title, description, categoryId, status, null, null, null, null, null, null, null, null, null);
+        this(title, description, categoryId, status, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

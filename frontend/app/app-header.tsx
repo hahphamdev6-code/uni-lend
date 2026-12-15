@@ -13,7 +13,7 @@ export type AppHeaderProps = {
   className?: string;
 };
 
-type NavKey = "home" | "rent" | "create" | "policies";
+type NavKey = "home" | "rent" | "exchanges" | "create" | "policies";
 
 function resolveDocumentTitle(pathname: string): string {
   if (pathname === "/") return "UniLend";
@@ -24,8 +24,9 @@ function resolveDocumentTitle(pathname: string): string {
     return "Chi tiết · UniLend";
   }
   if (pathname === "/create-listing" || pathname === "/create" || pathname === "/list") {
-    return "Đăng cho thuê · UniLend";
+    return "Đăng chia sẻ · UniLend";
   }
+  if (pathname === "/exchanges") return "Trao đổi · UniLend";
   if (pathname === "/policies") return "An toàn · UniLend";
   if (pathname === "/my-rentals" || pathname === "/my") return "Đơn thuê · UniLend";
   if (pathname === "/owner-management" || pathname === "/owner") {
@@ -47,13 +48,15 @@ function resolveDocumentTitle(pathname: string): string {
 const NAV_ITEMS: { key: NavKey; href: string; label: string }[] = [
   { key: "home", href: "/", label: "Trang chủ" },
   { key: "rent", href: "/rent", label: "Khám phá" },
-  { key: "create", href: "/create-listing", label: "Đăng cho thuê" },
+  { key: "exchanges", href: "/exchanges", label: "Trao đổi" },
+  { key: "create", href: "/create-listing", label: "Đăng đồ" },
   { key: "policies", href: "/policies", label: "An toàn & Quy định" },
 ];
 
 const ACCOUNT_ITEMS = [
-  { href: "/my-rentals", label: "Đơn thuê của tôi" },
-  { href: "/owner-management", label: "Quản lý cho thuê" },
+  { href: "/my-rentals", label: "Đơn mượn của tôi" },
+  { href: "/exchanges", label: "Trao đổi của tôi" },
+  { href: "/owner-management", label: "Quản lý đồ của tôi" },
   { href: "/profile", label: "Hồ sơ cá nhân" },
 ];
 
@@ -68,6 +71,7 @@ function resolveActiveKey(pathname: string): NavKey | null {
   ) {
     return "rent";
   }
+  if (pathname === "/exchanges") return "exchanges";
   if (pathname === "/create-listing" || pathname === "/create" || pathname === "/list") {
     return "create";
   }

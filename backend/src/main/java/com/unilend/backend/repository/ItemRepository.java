@@ -2,6 +2,7 @@ package com.unilend.backend.repository;
 
 import com.unilend.backend.entity.Item;
 import com.unilend.backend.entity.Item.ItemStatus;
+import com.unilend.backend.entity.Item.ListingType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -33,10 +34,12 @@ public interface ItemRepository extends JpaRepository<Item, Long> {
             WHERE (:keyword IS NULL OR LOWER(i.title) LIKE LOWER(CONCAT('%', :keyword, '%')))
               AND (:categoryId IS NULL OR i.category.id = :categoryId)
               AND (:status IS NULL OR i.status = :status)
+              AND (:listingType IS NULL OR i.listingType = :listingType)
             """)
     Page<Item> search(@Param("keyword") String keyword,
                       @Param("categoryId") Long categoryId,
                       @Param("status") ItemStatus status,
+                      @Param("listingType") ListingType listingType,
                       Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -1,11 +1,12 @@
 import type { AxiosRequestConfig } from "axios";
 import apiClient from "./apiClient";
-import type { ApiResponse, Item, ItemInput, PageResponse } from "./types";
+import type { ApiResponse, Item, ItemInput, ListingType, PageResponse } from "./types";
 
 export interface ItemSearchParams {
   keyword?: string;
   categoryId?: number;
   status?: Item["status"];
+  listingType?: ListingType;
   page?: number;
   size?: number;
 }

@@ -1,4 +1,4 @@
-import type { Item } from "../lib/api/types";
+import type { Item, ListingType } from "../lib/api/types";
 
 export type CategoryTab =
   | "All Items"
@@ -435,6 +435,8 @@ export type RentalListingItem = {
   insuredUpTo?: number;
   minRentalDays?: number;
   maxRentalDays?: number;
+  listingType?: ListingType;
+  desiredExchangeItem?: string;
   status?: "AVAILABLE" | "LENT_OUT" | "UNAVAILABLE";
   ownerId: number;
   ownerName: string;
@@ -1988,6 +1990,9 @@ export function mapBackendItemToRentalListing(
       securityDeposit,
       minRentalDays: dbItem.minRentalDays ?? existingMatch.minRentalDays,
       maxRentalDays: dbItem.maxRentalDays ?? existingMatch.maxRentalDays,
+      listingType: dbItem.listingType ?? existingMatch.listingType ?? "LEND",
+      desiredExchangeItem:
+        dbItem.desiredExchangeItem ?? existingMatch.desiredExchangeItem ?? undefined,
       status: dbItem.status,
       ownerId: dbItem.owner?.id ?? existingMatch.ownerId ?? resolvedOwner.id,
       ownerName,
@@ -2019,9 +2024,11 @@ export function mapBackendItemToRentalListing(
     "https://lh3.googleusercontent.com/aida-public/AB6AXuBWffoVML51oMjL45kqmOohGZMZtoCInlOxgIVhi9OuRTxSxf-uRQJ3PB2FHG_G_qMjh8JROfD50OmtTG0vWfjWj9U5niYu5IFaQn_W-tsquX6IC3coC3B1oz--sBIa374Am4ScZIo0vpMwpxU2NCsIcdmE6eMqKwKdAiXRNdBDgZR9zGtisQPNZ1WR7gld4mL-6V-nrLAiNyZ1AFO7n7Ug8ong7xaxJ08worsG6lif";
 
   const pricePerDay =
-    typeof dbItem.pricePerDay === "number" && dbItem.pricePerDay > 0
+    typeof dbItem.pricePerDay === "number" && dbItem.pricePerDay >= 0
       ? dbItem.pricePerDay
-      : 90000;
+      : dbItem.listingType === "EXCHANGE"
+        ? 0
+        : 90000;
   const securityDeposit =
     typeof dbItem.securityDeposit === "number" && dbItem.securityDeposit >= 0
       ? dbItem.securityDeposit
@@ -2056,6 +2063,8 @@ export function mapBackendItemToRentalListing(
     insuredUpTo: 15000000,
     minRentalDays: dbItem.minRentalDays ?? undefined,
     maxRentalDays: dbItem.maxRentalDays ?? undefined,
+    listingType: dbItem.listingType ?? "LEND",
+    desiredExchangeItem: dbItem.desiredExchangeItem ?? undefined,
     status: dbItem.status,
     ownerId: dbItem.owner?.id ?? resolvedOwner.id,
     ownerName,

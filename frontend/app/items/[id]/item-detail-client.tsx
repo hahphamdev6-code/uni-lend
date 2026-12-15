@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ExchangeProposalModal } from "../../../components/exchange-proposal-modal";
 import { ItemReviewsSection } from "../../../components/item-reviews-section";
 import { itemService } from "../../../lib/api/itemService";
 import type { Item, ItemReviewSummary } from "../../../lib/api/types";
@@ -56,31 +57,49 @@ export default function ItemDetailClient({
   useEffect(() => {
     const initial = findRentalItemById(id);
     const targetId = initialBackendItem?.id ?? initial?.dbId ?? Number(id);
-    if (!Number.isFinite(targetId) || targetId <= 0) {
-      return;
-    }
-
     let active = true;
-    itemService
-      .getById(targetId)
-      .then((dbItem) => {
-        if (!active) return;
-        if (dbItem && dbItem.title) {
-          setLiveItem(mapBackendItemToRentalListing(dbItem));
-          setItemNotFound(false);
-        } else if (!initial) {
-          setItemNotFound(true);
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        if (!initial && !initialBackendItem) {
-          setItemNotFound(true);
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoadingItem(false);
-      });
+
+    if (Number.isFinite(targetId) && targetId > 0) {
+      itemService
+        .getById(targetId)
+        .then((dbItem) => {
+          if (!active) return;
+          if (dbItem && dbItem.title) {
+            setLiveItem(mapBackendItemToRentalListing(dbItem));
+            setItemNotFound(false);
+          } else if (!initial) {
+            setItemNotFound(true);
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          if (!initial && !initialBackendItem) {
+            setItemNotFound(true);
+          }
+        })
+        .finally(() => {
+          if (active) setIsLoadingItem(false);
+        });
+    } else if (initial?.title) {
+      // Resolve slug URL (e.g. /items/macbook-pro-16-m3-max) to live backend item for dbId & listingType
+      itemService
+        .list({ page: 0, size: 50 })
+        .then((page) => {
+          if (!active) return;
+          const matched = (page?.content ?? []).find(
+            (dbItem) => dbItem.title.toLowerCase() === initial.title.toLowerCase(),
+          );
+          if (matched) {
+            setLiveItem(mapBackendItemToRentalListing(matched));
+          }
+        })
+        .catch(() => {
+          // keep static fallback
+        })
+        .finally(() => {
+          if (active) setIsLoadingItem(false);
+        });
+    }
 
     return () => {
       active = false;
@@ -106,9 +125,15 @@ export default function ItemDetailClient({
   const setDeliveryMode = (mode: HandoverMethod) =>
     setDeliveryModeOverride({ itemId: item.id, mode });
   const [requestSubmitted, setRequestSubmitted] = useState(false);
+  const [exchangeModalOpen, setExchangeModalOpen] = useState(false);
   const [messageModalOpen, setMessageModalOpen] = useState(false);
   const [messageText, setMessageText] = useState("");
   const [messageSent, setMessageSent] = useState(false);
+
+  const supportsExchange =
+    item.listingType === "EXCHANGE" || item.listingType === "BOTH";
+  const supportsLend = item.listingType !== "EXCHANGE";
+  const targetDbItemId = item.dbId ?? (hasNumericId ? numericId : undefined);
 
   const isFavorited = isAuthenticated && favorites.includes(item.id);
 
@@ -735,16 +760,53 @@ export default function ItemDetailClient({
               </div>
 
               {/* CTAs */}
-              <div className="space-y-2 pt-2">
-                <Link
-                  href={`/rental-request?itemId=${item.id}&days=${rentalDays}&mode=${deliveryMode}&start=${encodeURIComponent(startDate)}`}
-                  className="btn-unilend-cta w-full py-3.5 px-6 rounded-lg text-body-lg font-semibold flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer"
-                >
-                  <span>Tiếp tục Đặt Thuê Thiết Bị — {formatVnd(estimatedTotal)}</span>
-                  <span className="material-symbols-outlined text-[18px]">
-                    arrow_forward
-                  </span>
-                </Link>
+              <div className="space-y-2.5 pt-2">
+                {supportsExchange && item.desiredExchangeItem && (
+                  <div className="p-3 rounded-lg bg-indigo-50/80 border border-indigo-200/80 text-indigo-950 text-body-sm flex items-start gap-2">
+                    <span className="material-symbols-outlined text-[18px] text-indigo-600 mt-0.5 shrink-0">
+                      swap_horiz
+                    </span>
+                    <div>
+                      <p className="font-semibold text-indigo-950">Hỗ trợ trao đổi (Barter)</p>
+                      <p className="text-indigo-900/90 mt-0.5">
+                        Mong muốn đổi lấy: {item.desiredExchangeItem}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {supportsLend && (
+                  <Link
+                    href={`/rental-request?itemId=${item.id}&days=${rentalDays}&mode=${deliveryMode}&start=${encodeURIComponent(startDate)}`}
+                    className="btn-unilend-cta w-full py-3.5 px-6 rounded-lg text-body-lg font-semibold flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer"
+                  >
+                    <span>Tiếp tục Gửi Yêu Cầu Mượn — {formatVnd(estimatedTotal)}</span>
+                    <span className="material-symbols-outlined text-[18px]">
+                      arrow_forward
+                    </span>
+                  </Link>
+                )}
+
+                {supportsExchange && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isAuthenticated) {
+                        router.push(`/login?next=${encodeURIComponent(`/items/${item.id}`)}`);
+                        return;
+                      }
+                      setExchangeModalOpen(true);
+                    }}
+                    className={`w-full py-3.5 px-6 rounded-lg text-body-md font-semibold flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer transition-colors ${
+                      supportsLend
+                        ? "border-2 border-indigo-600 text-indigo-700 bg-indigo-50/70 hover:bg-indigo-100/80"
+                        : "bg-indigo-600 text-white hover:bg-indigo-700"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px]">swap_horiz</span>
+                    <span>Đề Nghị Trao Đổi Đồ Vật</span>
+                  </button>
+                )}
 
                 {requestSubmitted && (
                   <div className="p-3 rounded-lg bg-emerald-50/90 border border-emerald-500/30 text-emerald-900 text-body-sm flex items-start gap-2.5">
@@ -1234,6 +1296,17 @@ export default function ItemDetailClient({
             )}
           </div>
         </div>
+      )}
+
+      {targetDbItemId && (
+        <ExchangeProposalModal
+          open={exchangeModalOpen}
+          onClose={() => setExchangeModalOpen(false)}
+          targetItemId={targetDbItemId}
+          targetItemTitle={item.title}
+          targetOwnerName={item.ownerName}
+          desiredExchangeItem={item.desiredExchangeItem}
+        />
       )}
     </div>
   );

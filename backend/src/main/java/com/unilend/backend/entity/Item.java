@@ -11,7 +11,8 @@ import java.util.List;
 @Table(name = "items", indexes = {
         @Index(name = "idx_items_owner", columnList = "owner_id"),
         @Index(name = "idx_items_category", columnList = "category_id"),
-        @Index(name = "idx_items_status", columnList = "status")
+        @Index(name = "idx_items_status", columnList = "status"),
+        @Index(name = "idx_items_listing_type", columnList = "listing_type")
 })
 @Getter
 @Setter
@@ -60,6 +61,14 @@ public class Item extends BaseEntity {
     @Column(name = "max_rental_days")
     private Integer maxRentalDays;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "listing_type", nullable = false, length = 20)
+    @Builder.Default
+    private ListingType listingType = ListingType.LEND;
+
+    @Column(name = "desired_exchange_item", length = 255)
+    private String desiredExchangeItem;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "owner_id", nullable = false)
     private User owner;
@@ -80,6 +89,10 @@ public class Item extends BaseEntity {
 
     public enum ItemStatus {
         AVAILABLE, LENT_OUT, UNAVAILABLE
+    }
+
+    public enum ListingType {
+        LEND, EXCHANGE, BOTH
     }
 
     @Override
